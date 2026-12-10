@@ -37,23 +37,37 @@ function now() { return Date.now(); }
 function print(...args) { console.log(...args); }
 
 function createAetherDb(filePath = null) {
-  const tables = new Map();
+  let tables = new Map();
   if (filePath && typeof fs !== "undefined" && fs.existsSync(filePath)) {
-    try {
-      const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
-      for (const [k, v] of Object.entries(raw)) {
-        if (Array.isArray(v)) tables.set(k, v);
-      }
-    } catch (_) {}
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    for (const [k, v] of Object.entries(raw)) {
+      if (Array.isArray(v)) tables.set(k, v);
+    }
   }
-  function persist() {
-    if (!filePath || typeof fs === "undefined") return;
-    try {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  function cloneTables(src) {
+    const copy = new Map();
+    for (const [k, v] of src.entries()) copy.set(k, [...v]);
+    return copy;
+  }
+  function commitSnapshot(nextTables) {
+    if (filePath && typeof fs !== "undefined") {
+      const dir = path.dirname(filePath);
+      fs.mkdirSync(dir, { recursive: true });
       const obj = {};
-      for (const [k, v] of tables.entries()) obj[k] = v;
-      fs.writeFileSync(filePath, JSON.stringify(obj, null, 2), "utf8");
-    } catch (_) {}
+      for (const [k, v] of nextTables.entries()) obj[k] = v;
+      const tmp = path.join(
+        dir,
+        `.${path.basename(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+      );
+      try {
+        fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), "utf8");
+        fs.renameSync(tmp, filePath);
+      } catch (e) {
+        try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_) {}
+        throw e;
+      }
+    }
+    tables = nextTables;
   }
   function table(name) {
     if (!tables.has(name)) tables.set(name, []);
@@ -71,32 +85,37 @@ function createAetherDb(filePath = null) {
       return table(name).length;
     },
     insert(name, record) {
-      table(name).push(record);
-      persist();
+      const next = cloneTables(tables);
+      if (!next.has(name)) next.set(name, []);
+      next.get(name).push(record);
+      commitSnapshot(next);
       return record;
     },
     update(name, id, record) {
-      const rows = table(name);
+      const next = cloneTables(tables);
+      if (!next.has(name)) next.set(name, []);
+      const rows = next.get(name);
       const idx = rows.findIndex((row) => row && row.id === id);
       if (idx >= 0) {
         rows[idx] = record;
-        persist();
+        commitSnapshot(next);
       }
       return record;
     },
     delete(name, id) {
-      const rows = table(name);
+      const next = cloneTables(tables);
+      if (!next.has(name)) return false;
+      const rows = next.get(name);
       const idx = rows.findIndex((row) => row && row.id === id);
       if (idx >= 0) {
         rows.splice(idx, 1);
-        persist();
+        commitSnapshot(next);
         return true;
       }
       return false;
     },
     reset() {
-      tables.clear();
-      persist();
+      commitSnapshot(new Map());
     }
   };
 }
@@ -112,9 +131,56 @@ function Todo(input = {}) {
   const id = input.id;
   const title = input.title;
   if (!((len(title) >= 1))) { throw new Error("Model constraint failed on Todo.title"); }
-  const priority = input.priority !== undefined ? input.priority : "Media";
-  const done = input.done !== undefined ? input.done : false;
-  return { id, title, priority, done };
+  const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Media";
+  const category = (input.category !== undefined && input.category !== null) ? input.category : "Sin categoría";
+  const done = (input.done !== undefined && input.done !== null) ? input.done : false;
+  const pinned = (input.pinned !== undefined && input.pinned !== null) ? input.pinned : false;
+  const archived = (input.archived !== undefined && input.archived !== null) ? input.archived : false;
+  const created_at = (input.created_at !== undefined && input.created_at !== null) ? input.created_at : 0;
+  return { id, title, priority, category, done, pinned, archived, created_at };
+}
+
+function TodoSummary(input = {}) {
+  const pending = input.pending;
+  const completed = input.completed;
+  const total = input.total;
+  return { pending, completed, total };
+}
+
+function normalize_todo(raw) {
+  return Todo({ id: raw.id, title: raw.title, priority: raw.priority, category: raw.category, done: raw.done, pinned: raw.pinned, archived: raw.archived, created_at: raw.created_at });
+}
+
+function is_valid_priority(priority) {
+  return (((priority === "Alta") || (priority === "Media")) || (priority === "Baja"));
+}
+
+function is_valid_category(category) {
+  return ((((category === "Sin categoría") || (category === "Trabajo")) || (category === "Personal")) || (category === "Estudio"));
+}
+
+function validate_todo_fields(title, priority, category) {
+  const clean = title.trim();
+  if (((len(clean) < 1) || (len(clean) > 120))) {
+    return err("Escribe un título de 1 a 120 caracteres.");
+  }
+  if ((!is_valid_priority(priority))) {
+    return err("Selecciona una prioridad válida.");
+  }
+  if ((!is_valid_category(category))) {
+    return err("Selecciona una categoría válida.");
+  }
+  return ok(clean);
+}
+
+function priority_rank(priority) {
+  if ((priority === "Alta")) {
+    return 0;
+  } else if ((priority === "Media")) {
+    return 1;
+  } else {
+    return 2;
+  }
 }
 
 function priority_tone(priority) {
@@ -123,64 +189,218 @@ function priority_tone(priority) {
   } else if ((priority === "Media")) {
     return "warning";
   } else {
-    return "success";
+    return "neutral";
   }
 }
 
-function matches_todo(todo, filter, query) {
-  if (((filter === "pending") && todo.done)) {
+function status_group(todo) {
+  if (((!todo.done) && todo.pinned)) {
+    return 0;
+  } else if ((!todo.done)) {
+    return 1;
+  } else {
+    return 2;
+  }
+}
+
+function compare_ties(a, b) {
+  if ((a.created_at !== b.created_at)) {
+    return (b.created_at - a.created_at);
+  }
+  if ((a.id < b.id)) {
+    return (-1);
+  }
+  if ((a.id > b.id)) {
+    return 1;
+  }
+  return 0;
+}
+
+function compare_todos(a, b, status, order) {
+  if ((status !== "Archivadas")) {
+    const ga = status_group(a);
+    const gb = status_group(b);
+    if ((ga !== gb)) {
+      return (ga - gb);
+    }
+  }
+  if ((order === "Prioridad")) {
+    const pa = priority_rank(a.priority);
+    const pb = priority_rank(b.priority);
+    if ((pa !== pb)) {
+      return (pa - pb);
+    }
+  }
+  return compare_ties(a, b);
+}
+
+function matches_filters(todo, status, category, query) {
+  if ((status === "Archivadas")) {
+    if ((!todo.archived)) {
+      return false;
+    }
+  } else if ((status === "Pendientes")) {
+    if ((todo.archived || todo.done)) {
+      return false;
+    }
+  } else if ((status === "Completadas")) {
+    if ((todo.archived || (!todo.done))) {
+      return false;
+    }
+  } else if (todo.archived) {
     return false;
   }
-  if (((filter === "completed") && (!todo.done))) {
+  if (((category !== "Todas las categorías") && (todo.category !== category))) {
     return false;
   }
   const q = query.trim().toLowerCase();
-  if ((len(q) === 0)) {
-    return true;
+  if (((len(q) > 0) && (!todo.title.toLowerCase().includes(q)))) {
+    return false;
   }
-  return todo.title.toLowerCase().includes(q);
+  return true;
+}
+
+function visible_todos(items, status, category, query, order) {
+  return [...(items.filter((t) => (matches_filters(t, status, category, query))))].sort((a, b) => (compare_todos(a, b, status, order)));
+}
+
+function summarize_todos(items) {
+  const active = items.filter((t) => ((!t.archived)));
+  const completed = len(active.filter((t) => (t.done)));
+  const total = len(active);
+  const pending = (total - completed);
+  return TodoSummary({ pending: pending, completed: completed, total: total });
+}
+
+function upsert_todo(items, updated) {
+  const exists = items.some((t) => ((t.id === updated.id)));
+  if (exists) {
+    return items.map((t) => ((() => { if ((t.id === updated.id)) {
+  return updated;
+} else {
+  return t;
+} })()));
+  }
+  let next = items.map((t) => (t));
+  next.push(updated);
+  return next;
 }
 
 const Todos = {
   list() {
-    return db.all("Todo");
+    const normalized = db.all("Todo").map((row) => (normalize_todo(row)));
+    return ok(normalized);
   },
-  create(title, priority) {
-    if (!((len(title.trim()) > 0))) return err("Validation failed: precondition not satisfied");
-    const clean_title = title.trim();
-    let clean_priority = "Media";
-    if ((((priority === "Alta") || (priority === "Media")) || (priority === "Baja"))) {
-      clean_priority = priority;
-    }
-    const todo = Todo({ id: uid(), title: clean_title, priority: clean_priority, done: false });
-    db.insert("Todo", todo);
-    return ok(todo);
-  },
-  toggle(id) {
-    const __m = db.find("Todo", id);
-    if (__m && __m._tag === "Some") {
-      const existing = __m.value;
-      const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, done: (!existing.done) });
-      db.update("Todo", id, updated);
-      return ok(updated);
-    }
-    else if (__m && __m._tag === "None") {
-      return err("Tarea no encontrada");
-    }
-  },
-  remove(id) {
-    return db.delete("Todo", id);
-  },
-  clear_completed() {
-    const items = db.all("Todo");
-    let removed = 0;
-    for (const item of items) {
-      if (item.done) {
-        db.delete("Todo", item.id);
-        removed = (removed + 1);
+  create(id, title, priority, category) {
+    const safe_id = (() => { if ((len(id.trim()) > 0)) {
+  return id.trim();
+} else {
+  return uid();
+} })();
+    {
+      const __m_4394 = db.find("Todo", safe_id);
+      if (__m_4394 && __m_4394._tag === "Some") {
+        const existing = __m_4394.value;
+        return ok(normalize_todo(existing));
+      }
+      else if (__m_4394 && __m_4394._tag === "None") {
       }
     }
-    return removed;
+    {
+      const __m_4515 = validate_todo_fields(title, priority, category);
+      if (__m_4515 && __m_4515._tag === "Err") {
+        const msg = __m_4515.error;
+        return err(msg);
+      }
+      else if (__m_4515 && __m_4515._tag === "Ok") {
+        const clean_title = __m_4515.value;
+        const todo = Todo({ id: safe_id, title: clean_title, priority: priority, category: category, done: false, pinned: false, archived: false, created_at: now() });
+        db.insert("Todo", todo);
+        return ok(todo);
+      }
+    }
+  },
+  edit(id, title, priority, category) {
+    {
+      const __m_5090 = db.find("Todo", id);
+      if (__m_5090 && __m_5090._tag === "None") {
+        return err("Tarea no encontrada.");
+      }
+      else if (__m_5090 && __m_5090._tag === "Some") {
+        const raw = __m_5090.value;
+        const existing = normalize_todo(raw);
+        if (existing.archived) {
+          return err("Restaura la tarea para cambiarla.");
+        }
+        {
+          const __m_5331 = validate_todo_fields(title, priority, category);
+          if (__m_5331 && __m_5331._tag === "Err") {
+            const msg = __m_5331.error;
+            return err(msg);
+          }
+          else if (__m_5331 && __m_5331._tag === "Ok") {
+            const clean_title = __m_5331.value;
+            const updated = Todo({ id: existing.id, title: clean_title, priority: priority, category: category, done: existing.done, pinned: existing.pinned, archived: existing.archived, created_at: existing.created_at });
+            db.update("Todo", id, updated);
+            return ok(updated);
+          }
+        }
+      }
+    }
+  },
+  set_done(id, done) {
+    {
+      const __m_6003 = db.find("Todo", id);
+      if (__m_6003 && __m_6003._tag === "None") {
+        return err("Tarea no encontrada.");
+      }
+      else if (__m_6003 && __m_6003._tag === "Some") {
+        const raw = __m_6003.value;
+        const existing = normalize_todo(raw);
+        if (existing.archived) {
+          return err("Restaura la tarea para cambiarla.");
+        }
+        const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: done, pinned: existing.pinned, archived: existing.archived, created_at: existing.created_at });
+        db.update("Todo", id, updated);
+        return ok(updated);
+      }
+    }
+  },
+  set_pinned(id, pinned) {
+    {
+      const __m_6736 = db.find("Todo", id);
+      if (__m_6736 && __m_6736._tag === "None") {
+        return err("Tarea no encontrada.");
+      }
+      else if (__m_6736 && __m_6736._tag === "Some") {
+        const raw = __m_6736.value;
+        const existing = normalize_todo(raw);
+        if (existing.archived) {
+          return err("Restaura la tarea para cambiarla.");
+        }
+        if (existing.done) {
+          return err("Solo puedes fijar tareas pendientes.");
+        }
+        const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: existing.done, pinned: pinned, archived: existing.archived, created_at: existing.created_at });
+        db.update("Todo", id, updated);
+        return ok(updated);
+      }
+    }
+  },
+  set_archived(id, archived) {
+    {
+      const __m_7571 = db.find("Todo", id);
+      if (__m_7571 && __m_7571._tag === "None") {
+        return err("Tarea no encontrada.");
+      }
+      else if (__m_7571 && __m_7571._tag === "Some") {
+        const raw = __m_7571.value;
+        const existing = normalize_todo(raw);
+        const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: existing.done, pinned: existing.pinned, archived: archived, created_at: existing.created_at });
+        db.update("Todo", id, updated);
+        return ok(updated);
+      }
+    }
   },
 };
 
