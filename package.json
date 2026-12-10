@@ -1,0 +1,15 @@
+{
+  "name": "aether-todo",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Full-stack Todo App (Backend + Web + Mobile) compiled from a single Aether (.ae) file",
+  "scripts": {
+    "start": "node generated/server/server.mjs",
+    "dev": "PORT=3123 bun generated/server/server.mjs",
+    "build": "aether build todo.ae --target all --out generated",
+    "check": "aether check todo.ae --json",
+    "test": "aether test todo.ae --json",
+    "outline": "aether outline todo.ae --json"
+  }
+}
