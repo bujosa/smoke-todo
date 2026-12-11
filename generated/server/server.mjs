@@ -354,6 +354,219 @@ body: typeof body === "string" ? body : JSON.stringify(body === undefined ? null
 },
 };
 function __ae_net_test_mode() { __aeNetMocks = []; }
+let __aeAiMocks = null; // null = live provider; array = test mode (unmocked calls return Err)
+function __ae_ai_test_mode() { __aeAiMocks = []; }
+function __ae_ai_env(k) {
+try {
+if (typeof env !== "undefined" && env && typeof env.get === "function") {
+const r = env.get(k);
+if (r && r._tag === "Some" && r.value) return String(r.value);
+}
+} catch (_) {}
+if (typeof globalThis !== "undefined" && globalThis.__aeEdgeEnv && globalThis.__aeEdgeEnv[k]) {
+return String(globalThis.__aeEdgeEnv[k]);
+}
+if (typeof process !== "undefined" && process.env && process.env[k]) {
+return String(process.env[k]);
+}
+return "";
+}
+function __ae_ai_match_mock(target) {
+if (__aeAiMocks === null) return null;
+const hay = String(target || "");
+for (let i = __aeAiMocks.length - 1; i >= 0; i--) {
+const m = __aeAiMocks[i];
+const pat = m.pattern;
+const hit = pat.includes("*")
+? __ae_net_glob(pat, hay)
+: hay.toLowerCase().includes(pat.toLowerCase());
+if (hit) return m.response;
+}
+return undefined;
+}
+function __ae_ai_strip_fences(raw) {
+const s = String(raw || "").trim();
+const fenced = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i.exec(s);
+return fenced ? fenced[1].trim() : s;
+}
+function __ae_ai_provider(model) {
+const m = String(model || __ae_ai_env("AI_MODEL") || "");
+const lower = m.toLowerCase();
+if (lower.startsWith("claude")) return { kind: "anthropic", model: m || "claude-3-5-sonnet-latest" };
+if (lower.startsWith("gemini")) return { kind: "gemini", model: m || "gemini-2.0-flash" };
+const baseUrl = __ae_ai_env("AI_BASE_URL") || __ae_ai_env("OPENAI_BASE_URL");
+if (baseUrl || __ae_ai_env("AI_API_KEY") || __ae_ai_env("OPENAI_API_KEY")) {
+return { kind: "openai", model: m || "gpt-4o-mini" };
+}
+if (__ae_ai_env("ANTHROPIC_API_KEY")) return { kind: "anthropic", model: m || "claude-3-5-sonnet-latest" };
+if (__ae_ai_env("GEMINI_API_KEY")) return { kind: "gemini", model: m || "gemini-2.0-flash" };
+return { kind: "openai", model: m || "gpt-4o-mini" };
+}
+async function __ae_ai_complete_raw(prompt, opts, jsonMode) {
+const o = opts || {};
+const promptStr = String(prompt ?? "");
+if (__aeAiMocks !== null) {
+const hit = __ae_ai_match_mock(promptStr);
+if (hit !== undefined) return ok(hit);
+return err("ai.complete blocked in tests: no ai.mock matches '" + promptStr.slice(0, 80) + "'");
+}
+if (typeof fetch !== "function") return err("ai: fetch is not available in this runtime");
+const { kind, model } = __ae_ai_provider(o.model);
+const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 30000;
+const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+try {
+const sys = o.system ? String(o.system) : "";
+const temp = o.temperature !== undefined && o.temperature !== null ? Number(o.temperature) : undefined;
+const maxTok = o.max_tokens !== undefined && o.max_tokens !== null ? Number(o.max_tokens) : 1024;
+let url = "";
+let headers = { "Content-Type": "application/json" };
+let bodyObj = {};
+if (kind === "anthropic") {
+const key = __ae_ai_env("ANTHROPIC_API_KEY") || __ae_ai_env("AI_API_KEY");
+if (!key) return err("ai: missing ANTHROPIC_API_KEY for model '" + model + "'");
+url = (__ae_ai_env("AI_BASE_URL") || "https://api.anthropic.com/v1").replace(/\/+$/, "") + "/messages";
+headers["x-api-key"] = key;
+headers["anthropic-version"] = "2023-06-01";
+bodyObj = { model, max_tokens: maxTok, messages: [{ role: "user", content: promptStr }] };
+if (sys) bodyObj.system = sys;
+if (temp !== undefined) bodyObj.temperature = temp;
+} else if (kind === "gemini") {
+const key = __ae_ai_env("GEMINI_API_KEY") || __ae_ai_env("AI_API_KEY");
+if (!key) return err("ai: missing GEMINI_API_KEY for model '" + model + "'");
+const base = (__ae_ai_env("AI_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
+url = `${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+bodyObj = { contents: [{ role: "user", parts: [{ text: promptStr }] }], generationConfig: { maxOutputTokens: maxTok } };
+if (sys) bodyObj.systemInstruction = { parts: [{ text: sys }] };
+if (temp !== undefined) bodyObj.generationConfig.temperature = temp;
+if (jsonMode) bodyObj.generationConfig.responseMimeType = "application/json";
+} else {
+const key = __ae_ai_env("AI_API_KEY") || __ae_ai_env("OPENAI_API_KEY");
+const base = (__ae_ai_env("AI_BASE_URL") || __ae_ai_env("OPENAI_BASE_URL") || "https://api.openai.com/v1").replace(/\/+$/, "");
+if (!key && !base.includes("localhost") && !base.includes("127.0.0.1")) {
+return err("ai: missing OPENAI_API_KEY or AI_API_KEY (or set AI_BASE_URL for local Ollama)");
+}
+url = base + "/chat/completions";
+if (key) headers["Authorization"] = "Bearer " + key;
+const messages = [];
+if (sys) messages.push({ role: "system", content: sys });
+messages.push({ role: "user", content: promptStr });
+bodyObj = { model, messages, max_tokens: maxTok };
+if (temp !== undefined) bodyObj.temperature = temp;
+if (jsonMode) bodyObj.response_format = { type: "json_object" };
+}
+const init = { method: "POST", headers, body: JSON.stringify(bodyObj) };
+if (controller) init.signal = controller.signal;
+const res = await fetch(url, init);
+const text = await res.text();
+if (!res.ok) return err("ai HTTP " + res.status + ": " + text.slice(0, 300));
+const parsed = JSON.parse(text);
+let content = "";
+if (kind === "anthropic") {
+content = Array.isArray(parsed.content) ? parsed.content.map((c) => c.text || "").join("") : "";
+} else if (kind === "gemini") {
+const parts = parsed.candidates?.[0]?.content?.parts || [];
+content = parts.map((p) => p.text || "").join("");
+} else {
+content = parsed.choices?.[0]?.message?.content ?? "";
+}
+return ok(String(content));
+} catch (e) {
+if (e && e.name === "AbortError") return err("ai request timed out after " + timeoutMs + "ms");
+return err("ai error: " + __ae_errmsg(e));
+} finally {
+if (timer) clearTimeout(timer);
+}
+}
+const ai = {
+complete(prompt, opts) { return __ae_ai_complete_raw(prompt, opts, false); },
+async extract(dec, modelName, schemaJson, prompt, opts) {
+const o = Object.assign({}, opts || {});
+const contract = `Return ONLY a single valid JSON object matching Aether model ${modelName} with schema ${schemaJson}. No markdown fences, no commentary.`;
+o.system = o.system ? `${o.system}\n\n${contract}` : contract;
+const rawRes = await __ae_ai_complete_raw(prompt, o, true);
+if (rawRes._tag === "Err") return rawRes;
+const cleaned = __ae_ai_strip_fences(rawRes.value);
+return __ae_json_decode(dec, cleaned);
+},
+async embed(text, opts) {
+const o = opts || {};
+const input = String(text ?? "");
+if (__aeAiMocks !== null) {
+const hit = __ae_ai_match_mock(input);
+if (hit === undefined) return err("ai.embed blocked in tests: no ai.mock matches '" + input.slice(0, 80) + "'");
+try {
+const arr = JSON.parse(__ae_ai_strip_fences(hit));
+if (!Array.isArray(arr) || !arr.every((n) => typeof n === "number" && Number.isFinite(n))) {
+return err("ai.embed mock must be a JSON array of numbers");
+}
+return ok(arr);
+} catch (e) {
+return err("ai.embed invalid mock JSON: " + __ae_errmsg(e));
+}
+}
+if (typeof fetch !== "function") return err("ai.embed: fetch is not available in this runtime");
+const model = String(o.model || __ae_ai_env("AI_EMBED_MODEL") || "text-embedding-3-small");
+const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 30000;
+const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+try {
+const isGemini = model.toLowerCase().includes("gemini") || (!__ae_ai_env("OPENAI_API_KEY") && !__ae_ai_env("AI_API_KEY") && Boolean(__ae_ai_env("GEMINI_API_KEY")));
+let url = "";
+let headers = { "Content-Type": "application/json" };
+let bodyObj = {};
+if (isGemini) {
+const key = __ae_ai_env("GEMINI_API_KEY") || __ae_ai_env("AI_API_KEY");
+if (!key) return err("ai.embed: missing GEMINI_API_KEY");
+const gModel = model.includes("embedding") ? model : "text-embedding-004";
+const base = (__ae_ai_env("AI_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
+url = `${base}/models/${encodeURIComponent(gModel)}:embedContent?key=${encodeURIComponent(key)}`;
+bodyObj = { content: { parts: [{ text: input }] } };
+} else {
+const key = __ae_ai_env("AI_API_KEY") || __ae_ai_env("OPENAI_API_KEY");
+const base = (__ae_ai_env("AI_BASE_URL") || __ae_ai_env("OPENAI_BASE_URL") || "https://api.openai.com/v1").replace(/\/+$/, "");
+if (!key && !base.includes("localhost") && !base.includes("127.0.0.1")) {
+return err("ai.embed: missing OPENAI_API_KEY or AI_API_KEY");
+}
+url = base + "/embeddings";
+if (key) headers["Authorization"] = "Bearer " + key;
+bodyObj = { model, input };
+}
+const init = { method: "POST", headers, body: JSON.stringify(bodyObj) };
+if (controller) init.signal = controller.signal;
+const res = await fetch(url, init);
+const body = await res.text();
+if (!res.ok) return err("ai.embed HTTP " + res.status + ": " + body.slice(0, 300));
+const parsed = JSON.parse(body);
+const vec = isGemini ? parsed.embedding?.values : parsed.data?.[0]?.embedding;
+if (!Array.isArray(vec)) return err("ai.embed: provider returned no embedding vector");
+return ok(vec.map(Number));
+} catch (e) {
+if (e && e.name === "AbortError") return err("ai.embed timed out after " + timeoutMs + "ms");
+return err("ai.embed error: " + __ae_errmsg(e));
+} finally {
+if (timer) clearTimeout(timer);
+}
+},
+cosine(a, b) {
+if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return 0;
+let dot = 0, na = 0, nb = 0;
+for (let i = 0; i < a.length; i++) {
+const x = Number(a[i]) || 0;
+const y = Number(b[i]) || 0;
+dot += x * y; na += x * x; nb += y * y;
+}
+const denom = Math.sqrt(na) * Math.sqrt(nb);
+return denom > 0 ? dot / denom : 0;
+},
+mock(pattern, response) {
+if (__aeAiMocks === null) __aeAiMocks = [];
+__aeAiMocks.push({
+pattern: String(pattern),
+response: typeof response === "string" ? response : JSON.stringify(response === undefined ? "" : response),
+});
+},
+};
 function __ae_db_plain(v) {
 if (v && typeof v === "object" && v._tag === "Some") return v.value;
 if (v === undefined || (v && typeof v === "object" && v._tag === "None")) return null;
@@ -1800,6 +2013,100 @@ __aeDevHook = mod && (mod.default || mod);
 console.error("[aether] Failed to load AETHER_DEV_HOOK:", e);
 }
 }
+const __aeMetrics = {
+startedAt: Date.now(),
+httpRequests: 0,
+httpErrors: 0,
+rpcCalls: 0,
+restCalls: 0,
+cacheHits: 0,
+cacheMisses: 0,
+rateLimited: 0,
+dbWrites: 0,
+latencies: [],
+latencyIdx: 0,
+routes: Object.create(null),
+};
+function __aeRecordMetric(method, pathname, status, durMs) {
+if (pathname === "/_aether/metrics") return;
+__aeMetrics.httpRequests += 1;
+if (status >= 400) __aeMetrics.httpErrors += 1;
+if (__aeMetrics.latencies.length < 512) __aeMetrics.latencies.push(durMs);
+else {
+__aeMetrics.latencies[__aeMetrics.latencyIdx] = durMs;
+__aeMetrics.latencyIdx = (__aeMetrics.latencyIdx + 1) % 512;
+}
+const key = `${method} ${pathname}`;
+__aeMetrics.routes[key] = (__aeMetrics.routes[key] || 0) + 1;
+}
+function __aeMetricsSnapshot() {
+const ws = __aeWsStats(null);
+const xs = __aeMetrics.latencies.slice().sort((a, b) => a - b);
+const avg = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
+const p95 = xs.length ? xs[Math.min(xs.length - 1, Math.floor(xs.length * 0.95))] : 0;
+return {
+runtime: "aether-v1.1",
+uptime_seconds: Number(((Date.now() - __aeMetrics.startedAt) / 1000).toFixed(2)),
+http_requests_total: __aeMetrics.httpRequests,
+http_errors_total: __aeMetrics.httpErrors,
+rpc_calls_total: __aeMetrics.rpcCalls,
+rest_calls_total: __aeMetrics.restCalls,
+cache_hits_total: __aeMetrics.cacheHits,
+cache_misses_total: __aeMetrics.cacheMisses,
+rate_limited_total: __aeMetrics.rateLimited,
+db_writes_total: __aeMetrics.dbWrites,
+ws_active_clients: ws.total,
+sse_active_clients: __aeLiveClients.size,
+http_duration_ms_avg: Number(avg.toFixed(3)),
+http_duration_ms_p95: Number(p95.toFixed(3)),
+routes: __aeMetrics.routes,
+};
+}
+function __aeMetricsPrometheus() {
+const s = __aeMetricsSnapshot();
+return [
+'# HELP aether_uptime_seconds Process uptime in seconds.',
+'# TYPE aether_uptime_seconds gauge',
+`aether_uptime_seconds ${s.uptime_seconds}`,
+'# HELP aether_http_requests_total Total HTTP requests handled.',
+'# TYPE aether_http_requests_total counter',
+`aether_http_requests_total ${s.http_requests_total}`,
+'# HELP aether_http_errors_total Total HTTP 4xx/5xx responses.',
+'# TYPE aether_http_errors_total counter',
+`aether_http_errors_total ${s.http_errors_total}`,
+'# HELP aether_rpc_calls_total Total typed RPC calls handled.',
+'# TYPE aether_rpc_calls_total counter',
+`aether_rpc_calls_total ${s.rpc_calls_total}`,
+'# HELP aether_rest_calls_total Total declarative REST/Webhook route calls handled.',
+'# TYPE aether_rest_calls_total counter',
+`aether_rest_calls_total ${s.rest_calls_total}`,
+'# HELP aether_cache_hits_total Response cache hits.',
+'# TYPE aether_cache_hits_total counter',
+`aether_cache_hits_total ${s.cache_hits_total}`,
+'# HELP aether_cache_misses_total Response cache misses.',
+'# TYPE aether_cache_misses_total counter',
+`aether_cache_misses_total ${s.cache_misses_total}`,
+'# HELP aether_rate_limited_total Requests rejected with HTTP 429.',
+'# TYPE aether_rate_limited_total counter',
+`aether_rate_limited_total ${s.rate_limited_total}`,
+'# HELP aether_db_writes_total Total committed database write mutations.',
+'# TYPE aether_db_writes_total counter',
+`aether_db_writes_total ${s.db_writes_total}`,
+'# HELP aether_ws_active_clients Currently connected WebSocket clients.',
+'# TYPE aether_ws_active_clients gauge',
+`aether_ws_active_clients ${s.ws_active_clients}`,
+'# HELP aether_sse_active_clients Currently connected Live SSE clients.',
+'# TYPE aether_sse_active_clients gauge',
+`aether_sse_active_clients ${s.sse_active_clients}`,
+'# HELP aether_http_duration_ms_avg Rolling average HTTP duration in milliseconds.',
+'# TYPE aether_http_duration_ms_avg gauge',
+`aether_http_duration_ms_avg ${s.http_duration_ms_avg}`,
+'# HELP aether_http_duration_ms_p95 Rolling 95th percentile HTTP duration in milliseconds.',
+'# TYPE aether_http_duration_ms_p95 gauge',
+`aether_http_duration_ms_p95 ${s.http_duration_ms_p95}`,
+"",
+].join("\n");
+}
 function sendJson(res, status, payload, extraHeaders = null) {
 const raw = Buffer.from(JSON.stringify(payload), "utf8");
 const useGzip = Boolean(res.__aeAcceptGzip) && raw.length >= 1024;
@@ -2111,6 +2418,7 @@ let __aeLiveSeq = 0;
 if (db && typeof db.__onChange === "function") {
 db.__onChange((models) => {
 __aeDbWriteGen += 1;
+__aeMetrics.dbWrites += 1;
 __aeCache.clear();
 __aeLiveSeq += 1;
 for (const client of __aeLiveClients) {
@@ -2136,17 +2444,34 @@ return { headers: req.headers || {}, method: req.method || "GET", path: url.path
 }
 const __aeHandleHttp = async (req, res) => {
 const __reqStart = Date.now();
+const __reqHrStart = typeof performance !== "undefined" ? performance.now() : __reqStart;
+const __reqId = String(req.headers["x-request-id"] || "").trim()
+|| ("ae-" + __reqStart.toString(36) + "-" + Math.random().toString(36).slice(2, 8));
 res.__aeAcceptGzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
 const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+const __origWriteHead = res.writeHead.bind(res);
+let __metricRecorded = false;
+res.writeHead = (code, hdrs) => {
+const dur = Math.max(0, (typeof performance !== "undefined" ? performance.now() : Date.now()) - __reqHrStart);
+if (!__metricRecorded) {
+__metricRecorded = true;
+__aeRecordMetric(req.method || "GET", url.pathname, Number(code) || 200, dur);
+}
+const merged = Object.assign({}, hdrs || {});
+if (!merged["X-Request-Id"]) merged["X-Request-Id"] = __reqId;
+if (!merged["Server-Timing"]) merged["Server-Timing"] = `app;dur=${dur.toFixed(2)}`;
+return __origWriteHead(code, merged);
+};
 if (process.env.AETHER_LOG === "json") {
 res.on("finish", () => {
 const ctx = __ae_reqCtx(req, url);
 console.log(JSON.stringify({
 ts: new Date().toISOString(),
+request_id: __reqId,
 method: ctx.method,
 path: ctx.path,
 status: res.statusCode,
-duration_ms: Date.now() - __reqStart,
+duration_ms: Number(((typeof performance !== "undefined" ? performance.now() : Date.now()) - __reqHrStart).toFixed(2)),
 ip: ctx.ip,
 }));
 });
@@ -2168,7 +2493,7 @@ if (url.pathname === "/_aether/health") {
 const wsStats = __aeWsStats(null);
 sendJson(res, 200, {
 ok: true,
-runtime: "aether-v1.0",
+runtime: "aether-v1.1",
 db_driver: db.driver,
 live_clients: __aeLiveClients.size,
 ws_clients: wsStats.total,
@@ -2177,8 +2502,26 @@ http_routes: __aetherHttpRoutes.length,
 jobs: __aetherJobs.length,
 openapi: "/_aether/openapi.json",
 docs: "/_aether/docs",
+metrics: "/_aether/metrics",
 ws: "/_aether/ws",
 });
+return;
+}
+if (url.pathname === "/_aether/metrics" && req.method === "GET") {
+const wantJson = url.searchParams.get("format") === "json"
+|| String(req.headers["accept"] || "").includes("application/json");
+if (wantJson) {
+sendJson(res, 200, __aeMetricsSnapshot(), { "Cache-Control": "no-store" });
+} else {
+const text = __aeMetricsPrometheus();
+res.writeHead(200, {
+"Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+"Content-Length": String(Buffer.byteLength(text)),
+"Cache-Control": "no-store",
+"Access-Control-Allow-Origin": "*",
+});
+res.end(text);
+}
 return;
 }
 if (url.pathname === "/_aether/ws/stats" && req.method === "GET") {
@@ -2301,6 +2644,7 @@ if (policy && policy.rateLimit > 0) {
 const rl = __ae_checkRateLimit(`${reqCtx.ip}:rpc:${rpcKey}`, policy.rateLimit);
 if (rl.headers) Object.assign(extraHdrs, rl.headers);
 if (!rl.ok) {
+__aeMetrics.rateLimited += 1;
 sendJson(res, 429, { error: "Too Many Requests" }, extraHdrs);
 return;
 }
@@ -2311,6 +2655,8 @@ const cacheKey = policy && policy.cacheTtl > 0
 if (cacheKey) {
 const hit = __ae_cacheGet(cacheKey);
 if (hit) {
+__aeMetrics.cacheHits += 1;
+__aeMetrics.rpcCalls += 1;
 extraHdrs["X-Aether-Cache"] = "HIT";
 sendJson(res, hit.status, hit.payload, extraHdrs);
 return;
@@ -2342,9 +2688,11 @@ sendJson(res, 400, { error: msg });
 return;
 }
 const genBefore = __aeDbWriteGen;
+__aeMetrics.rpcCalls += 1;
 const result = await __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[methodName](...args));
 const payload = { result };
 if (cacheKey) {
+__aeMetrics.cacheMisses += 1;
 __ae_cacheSet(cacheKey, 200, payload, policy.cacheTtl, genBefore);
 extraHdrs["X-Aether-Cache"] = "MISS";
 }
@@ -2385,6 +2733,7 @@ if (r.rateLimit > 0) {
 const rl = __ae_checkRateLimit(`${reqCtx.ip}:http:${r.method}:${r.path}`, r.rateLimit);
 if (rl.headers) Object.assign(extraHdrs, rl.headers);
 if (!rl.ok) {
+__aeMetrics.rateLimited += 1;
 sendJson(res, 429, { error: "Too Many Requests" }, extraHdrs);
 return;
 }
@@ -2395,6 +2744,8 @@ const cacheKey = r.cacheTtl > 0 && r.method === "GET"
 if (cacheKey) {
 const hit = __ae_cacheGet(cacheKey);
 if (hit) {
+__aeMetrics.cacheHits += 1;
+__aeMetrics.restCalls += 1;
 extraHdrs["X-Aether-Cache"] = "HIT";
 sendJson(res, hit.status, hit.payload, extraHdrs);
 return;
@@ -2421,6 +2772,7 @@ sendJson(res, 400, { error: String((e && e.message) || e) });
 return;
 }
 const genBefore = __aeDbWriteGen;
+__aeMetrics.restCalls += 1;
 const svc = __aetherServices[r.service];
 const result = await __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[r.fnName](...args));
 let outStatus = 200;
@@ -2448,6 +2800,7 @@ outStatus = 200;
 outPayload = result === undefined ? null : result;
 }
 if (cacheKey && outStatus === 200) {
+__aeMetrics.cacheMisses += 1;
 __ae_cacheSet(cacheKey, outStatus, outPayload, r.cacheTtl, genBefore);
 extraHdrs["X-Aether-Cache"] = "MISS";
 }
