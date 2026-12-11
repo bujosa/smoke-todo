@@ -1,4 +1,5 @@
 import __aeNodeHttp from "node:http";
+import { EventEmitter as __AeEventEmitter } from "node:events";
 import __aeNodeFs from "node:fs";
 import __aeNodeZlib from "node:zlib";
 import path from "node:path";
@@ -586,6 +587,15 @@ return found !== undefined ? some(found) : None;
 exists(name, id) {
 return table(name).some((row) => row && row.id === id);
 },
+children(name, fkField, parentId) {
+return table(name).filter((row) => row && row[fkField] === parentId);
+},
+parent(name, fkId) {
+if (fkId === null || fkId === undefined || (fkId && fkId._tag === "None")) return None;
+const key = fkId && fkId._tag === "Some" ? fkId.value : fkId;
+if (key === null || key === undefined || key === "") return None;
+return this.find(name, key);
+},
 where(name, filters) {
 const opts = parseQueryOpts(name, filters, true, true);
 return applyOrderAndPaging(table(name).filter((row) => matchesPreds(row, opts.preds)), opts);
@@ -1072,6 +1082,15 @@ exists(name, id) {
 const t = tableOf(name);
 return Boolean(prep(`SELECT 1 AS x FROM ${q(t.name)} WHERE id = ?`).get(String(id)));
 },
+children(name, fkField, parentId) {
+return this.where(name, { [String(fkField)]: parentId });
+},
+parent(name, fkId) {
+if (fkId === null || fkId === undefined || (fkId && fkId._tag === "None")) return None;
+const key = fkId && fkId._tag === "Some" ? fkId.value : fkId;
+if (key === null || key === undefined || key === "") return None;
+return this.find(name, key);
+},
 where(name, filters) {
 const t = tableOf(name);
 const b = buildQuery(t, filters, true, true);
@@ -1461,6 +1480,51 @@ __aeEnvOverrides.set(String(key), String(value));
 },
 };
 function __ae_env_reset() { __aeEnvOverrides.clear(); }
+const __aeWsRooms = new Map();
+function __aeWsJoin(channel, client) {
+const ch = String(channel || "default");
+if (!__aeWsRooms.has(ch)) __aeWsRooms.set(ch, new Set());
+__aeWsRooms.get(ch).add(client);
+return __aeWsRooms.get(ch).size;
+}
+function __aeWsLeave(channel, client) {
+const ch = String(channel || "default");
+const set = __aeWsRooms.get(ch);
+if (!set) return 0;
+set.delete(client);
+if (set.size === 0) __aeWsRooms.delete(ch);
+return set.size;
+}
+function __aeWsBroadcast(channel, payload) {
+const ch = String(channel || "default");
+const set = __aeWsRooms.get(ch);
+if (!set || set.size === 0) return 0;
+const frame = JSON.stringify({ channel: ch, payload: String(payload), presence: set.size, ts: Date.now() });
+let count = 0;
+for (const client of Array.from(set)) {
+try { client.send(frame); count++; } catch (_) { set.delete(client); }
+}
+return count;
+}
+function __aeWsStats(filterChannel) {
+const channels = {};
+let total = 0;
+for (const [ch, set] of __aeWsRooms.entries()) {
+if (!filterChannel || filterChannel === ch) channels[ch] = set.size;
+total += set.size;
+}
+return { channels, total };
+}
+const realtime = {
+async publish(channel, payload) {
+__aeWsBroadcast(channel, payload);
+return true;
+},
+async presence(channel) {
+const set = __aeWsRooms.get(String(channel || "default"));
+return set ? set.size : 0;
+},
+};
 function Todo(input = {}) {
 const id = input.id;
 const title = input.title;
@@ -1724,6 +1788,8 @@ const MIME = {
 ".jpeg": "image/jpeg",
 ".webp": "image/webp",
 ".ico": "image/x-icon",
+".txt": "text/plain; charset=utf-8",
+".md": "text/markdown; charset=utf-8",
 };
 let __aeDevHook = null;
 if (process.env.AETHER_DEV_HOOK) {
@@ -1760,7 +1826,7 @@ const __aeOpenApiBuf = Buffer.from(__aetherOpenApiJson, "utf8");
 const __aeOpenApiGzip = __aeNodeZlib.gzipSync(__aeOpenApiBuf, { level: 6 });
 const __aeOpenApiEtag = `W/"oa-${crypto.createHash("sha1").update(__aeOpenApiBuf).digest("hex").slice(0, 12)}"`;
 const __aeStaticCache = new Map();
-const __aeCompressibleExts = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg"]);
+const __aeCompressibleExts = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt", ".md"]);
 function __ae_getStaticAsset(filePath) {
 let cached = __aeStaticCache.get(filePath);
 if (cached) return cached;
@@ -2068,7 +2134,7 @@ const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
 const ip = fwd || (req.socket && req.socket.remoteAddress) || "127.0.0.1";
 return { headers: req.headers || {}, method: req.method || "GET", path: url.pathname || "/", ip };
 }
-const server = __aeNodeHttp.createServer(async (req, res) => {
+const __aeHandleHttp = async (req, res) => {
 const __reqStart = Date.now();
 res.__aeAcceptGzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
 const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
@@ -2099,17 +2165,37 @@ const handled = await __aeDevHook.handleRequest(req, res, url);
 if (handled) return;
 }
 if (url.pathname === "/_aether/health") {
+const wsStats = __aeWsStats(null);
 sendJson(res, 200, {
 ok: true,
-runtime: "aether-v0.9",
+runtime: "aether-v1.0",
 db_driver: db.driver,
 live_clients: __aeLiveClients.size,
+ws_clients: wsStats.total,
 services: Object.keys(__aetherServices),
 http_routes: __aetherHttpRoutes.length,
 jobs: __aetherJobs.length,
 openapi: "/_aether/openapi.json",
 docs: "/_aether/docs",
+ws: "/_aether/ws",
 });
+return;
+}
+if (url.pathname === "/_aether/ws/stats" && req.method === "GET") {
+sendJson(res, 200, __aeWsStats(url.searchParams.get("channel")));
+return;
+}
+if (url.pathname === "/_aether/ws/publish" && req.method === "POST") {
+try {
+const raw = await readBody(req);
+const parsed = raw ? JSON.parse(raw) : {};
+const ch = String(parsed.channel || "default");
+const payload = String(parsed.payload ?? "");
+const recipients = __aeWsBroadcast(ch, payload);
+sendJson(res, 200, { ok: true, channel: ch, recipients });
+} catch (e) {
+sendJson(res, 400, { error: String(e && e.message ? e.message : "Invalid JSON") });
+}
 return;
 }
 if (url.pathname === "/_aether/openapi.json") {
@@ -2434,7 +2520,210 @@ res.end(body);
 res.writeHead(404, { "Content-Type": "text/plain" });
 res.end("Not found");
 }
+};
+function __aeWsEncodeText(text) {
+const payload = Buffer.from(String(text), "utf8");
+const len = payload.length;
+if (len < 126) return Buffer.concat([Buffer.from([0x81, len]), payload]);
+if (len < 65536) {
+const hdr = Buffer.alloc(4);
+hdr[0] = 0x81; hdr[1] = 126; hdr.writeUInt16BE(len, 2);
+return Buffer.concat([hdr, payload]);
+}
+const hdr = Buffer.alloc(10);
+hdr[0] = 0x81; hdr[1] = 127; hdr.writeBigUInt64BE(BigInt(len), 2);
+return Buffer.concat([hdr, payload]);
+}
+function __aeNodeWsUpgrade(req, socket) {
+const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+if (url.pathname !== "/_aether/ws") {
+socket.destroy();
+return;
+}
+const key = req.headers["sec-websocket-key"];
+if (!key) { socket.destroy(); return; }
+const accept = crypto
+.createHash("sha1")
+.update(String(key) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+.digest("base64");
+socket.write(
+"HTTP/1.1 101 Switching Protocols\r\n" +
+"Upgrade: websocket\r\n" +
+"Connection: Upgrade\r\n" +
+`Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+);
+const channel = url.searchParams.get("channel") || "default";
+const client = {
+send(text) {
+if (!socket.destroyed) socket.write(__aeWsEncodeText(text));
+},
+};
+__aeWsJoin(channel, client);
+let buf = Buffer.alloc(0);
+socket.on("data", (chunk) => {
+buf = Buffer.concat([buf, chunk]);
+while (buf.length >= 2) {
+const opcode = buf[0] & 0x0f;
+const masked = (buf[1] & 0x80) !== 0;
+let len = buf[1] & 0x7f;
+let offset = 2;
+if (len === 126) {
+if (buf.length < 4) return;
+len = buf.readUInt16BE(2);
+offset = 4;
+} else if (len === 127) {
+if (buf.length < 10) return;
+len = Number(buf.readBigUInt64BE(2));
+offset = 10;
+}
+const need = offset + (masked ? 4 : 0) + len;
+if (buf.length < need) return;
+let data = buf.subarray(offset + (masked ? 4 : 0), need);
+if (masked) {
+const mask = buf.subarray(offset, offset + 4);
+const unmasked = Buffer.alloc(len);
+for (let i = 0; i < len; i++) unmasked[i] = data[i] ^ mask[i & 3];
+data = unmasked;
+}
+buf = buf.subarray(need);
+if (opcode === 0x8) {
+socket.end();
+return;
+} else if (opcode === 0x9) {
+if (!socket.destroyed) socket.write(Buffer.concat([Buffer.from([0x8a, data.length]), data]));
+} else if (opcode === 0x1) {
+const msg = data.toString("utf8");
+let ch = channel;
+let payload = msg;
+try {
+const parsed = JSON.parse(msg);
+if (parsed && typeof parsed.payload === "string") {
+payload = parsed.payload;
+if (parsed.channel) ch = String(parsed.channel);
+}
+} catch (_) {}
+__aeWsBroadcast(ch, payload);
+}
+}
 });
+const cleanup = () => __aeWsLeave(channel, client);
+socket.on("close", cleanup);
+socket.on("error", cleanup);
+}
+let server;
+const __useBunNative = typeof Bun !== "undefined" && typeof Bun.serve === "function" && !__aeDevHook;
+if (__useBunNative) {
+const __bunSrv = Bun.serve({
+port: PORT,
+fetch(webReq, bunServer) {
+const u = new URL(webReq.url);
+if (u.pathname === "/_aether/ws") {
+const ch = u.searchParams.get("channel") || "default";
+if (bunServer.upgrade(webReq, { data: { channel: ch } })) return;
+return new Response("WebSocket upgrade failed", { status: 400 });
+}
+const headers = {};
+webReq.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+return (async () => {
+const bodyBuf = (webReq.method !== "GET" && webReq.method !== "HEAD")
+? Buffer.from(await webReq.arrayBuffer())
+: Buffer.alloc(0);
+const req = Object.assign(new __AeEventEmitter(), {
+method: webReq.method,
+url: u.pathname + u.search,
+headers,
+socket: { remoteAddress: (bunServer.requestIP && bunServer.requestIP(webReq)?.address) || "127.0.0.1" },
+destroy() {},
+});
+return new Promise((resolve) => {
+let status = 200;
+const outHeaders = new Headers();
+let streamCtrl = null;
+let resolved = false;
+const chunks = [];
+const isStream = () => (outHeaders.get("content-type") || "").includes("text/event-stream");
+const res = Object.assign(new __AeEventEmitter(), {
+statusCode: 200,
+headersSent: false,
+setHeader(k, v) { outHeaders.set(k, String(v)); },
+writeHead(code, hdrs = {}) {
+status = code;
+this.statusCode = code;
+for (const [k, v] of Object.entries(hdrs)) if (v !== undefined) outHeaders.set(k, String(v));
+this.headersSent = true;
+if (isStream() && !resolved) {
+resolved = true;
+const rs = new ReadableStream({
+start(ctrl) { streamCtrl = ctrl; },
+cancel() { req.emit("close"); },
+});
+resolve(new Response(rs, { status, headers: outHeaders }));
+}
+},
+write(chunk) {
+const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+if (streamCtrl) { try { streamCtrl.enqueue(b); } catch (_) {} }
+else chunks.push(b);
+return true;
+},
+end(chunk) {
+if (chunk !== undefined) this.write(chunk);
+this.emit("finish");
+if (streamCtrl) { try { streamCtrl.close(); } catch (_) {} return; }
+if (!resolved) {
+resolved = true;
+resolve(new Response(status === 204 || status === 304 ? null : Buffer.concat(chunks), { status, headers: outHeaders }));
+}
+},
+});
+Promise.resolve(__aeHandleHttp(req, res)).catch((e) => {
+if (!resolved) {
+resolved = true;
+resolve(new Response(JSON.stringify({ error: String(e && e.message ? e.message : e) }), { status: 500, headers: { "Content-Type": "application/json" } }));
+}
+});
+queueMicrotask(() => {
+if (bodyBuf.length) req.emit("data", bodyBuf);
+req.emit("end");
+});
+});
+})();
+},
+websocket: {
+open(ws) {
+const ch = (ws.data && ws.data.channel) || "default";
+const client = { send(text) { ws.send(String(text)); } };
+ws.data = { channel: ch, client };
+__aeWsJoin(ch, client);
+},
+message(ws, raw) {
+const msg = typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8");
+let ch = (ws.data && ws.data.channel) || "default";
+let payload = msg;
+try {
+const parsed = JSON.parse(msg);
+if (parsed && typeof parsed.payload === "string") {
+payload = parsed.payload;
+if (parsed.channel) ch = String(parsed.channel);
+}
+} catch (_) {}
+__aeWsBroadcast(ch, payload);
+},
+close(ws) {
+if (ws.data && ws.data.client) __aeWsLeave(ws.data.channel, ws.data.client);
+},
+},
+});
+server = {
+address() { return { port: __bunSrv.port }; },
+close(cb) { try { __bunSrv.stop(true); } catch (_) {} if (cb) cb(); },
+closeAllConnections() {},
+listen(_p, cb) { if (cb) cb(); },
+};
+} else {
+server = __aeNodeHttp.createServer(__aeHandleHttp);
+server.on("upgrade", __aeNodeWsUpgrade);
+}
 if (__aeDevHook && typeof __aeDevHook.attachServer === "function") {
 __aeDevHook.attachServer(server, db);
 }

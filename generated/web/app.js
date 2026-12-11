@@ -354,6 +354,73 @@ if (typeof localStorage !== "undefined") return localStorage.getItem("__ae_token
 return "";
 })();
 let __ae_onRouteChange = null;
+function __ae_subscribeChannel(channel, handler) {
+if (typeof WebSocket === "undefined" || typeof location === "undefined") {
+return () => {};
+}
+let closed = false;
+let ws = null;
+let timer = null;
+let delay = 800;
+const proto = location.protocol === "https:" ? "wss:" : "ws:";
+const url = `${proto}//${location.host}/_aether/ws?channel=${encodeURIComponent(String(channel))}`;
+function connect() {
+if (closed) return;
+try {
+ws = new WebSocket(url);
+ws.onopen = () => { delay = 800; };
+ws.onmessage = (ev) => {
+if (closed) return;
+let payload = String(ev.data ?? "");
+try {
+const parsed = JSON.parse(payload);
+if (parsed && typeof parsed.payload === "string") payload = parsed.payload;
+} catch (_) {}
+try { Promise.resolve(handler(payload)).catch(() => {}); } catch (_) {}
+};
+ws.onclose = () => {
+ws = null;
+if (!closed) {
+timer = setTimeout(connect, delay);
+delay = Math.min(delay * 2, 5000);
+}
+};
+ws.onerror = () => { try { ws && ws.close(); } catch (_) {} };
+} catch (_) {}
+}
+connect();
+return () => {
+closed = true;
+if (timer) clearTimeout(timer);
+if (ws) { try { ws.close(); } catch (_) {} }
+};
+}
+const realtime = {
+async publish(channel, payload) {
+try {
+const headers = { "Content-Type": "application/json" };
+if (__aeAuthToken) headers["Authorization"] = `Bearer ${__aeAuthToken}`;
+const res = await fetch("/_aether/ws/publish", {
+method: "POST",
+headers,
+body: JSON.stringify({ channel: String(channel), payload: String(payload) }),
+});
+return res.ok;
+} catch (_) {
+return false;
+}
+},
+async presence(channel) {
+try {
+const res = await fetch(`/_aether/ws/stats?channel=${encodeURIComponent(String(channel))}`);
+if (!res.ok) return 0;
+const data = await res.json();
+return Number((data && data.channels && data.channels[String(channel)]) || 0);
+} catch (_) {
+return 0;
+}
+},
+};
 function __ae_subscribeLive(models, handler) {
 if (typeof EventSource === "undefined" || !Array.isArray(models) || models.length === 0) {
 return () => {};
@@ -575,6 +642,27 @@ document.body.appendChild(chip);
 setTimeout(() => chip.remove(), 700);
 },
 alert(msg) { if (typeof window !== "undefined") window.alert(msg); },
+copy(text) {
+const val = String(text ?? "");
+try {
+if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+navigator.clipboard.writeText(val).catch(() => {});
+return;
+}
+} catch (_) {}
+if (typeof document !== "undefined") {
+try {
+const ta = document.createElement("textarea");
+ta.value = val;
+ta.style.position = "fixed";
+ta.style.opacity = "0";
+document.body.appendChild(ta);
+ta.select();
+document.execCommand("copy");
+ta.remove();
+} catch (_) {}
+}
+},
 focus(controlId) {
 if (!controlId) return;
 __aePendingFocus = String(controlId);
@@ -839,6 +927,26 @@ __ae_applyProps(el, oldVNode.props, newVNode.props);
 __ae_patchChildren(el, oldVNode.children, newVNode.children);
 return newVNode;
 }
+function __ae_hlCode(code, lang) {
+const src = String(code ?? "");
+const l = String(lang || "ae").toLowerCase();
+if (l !== "ae" && l !== "aether") return [src];
+const re = new RegExp(
+"(\\/\\/[^\\n]*)|(r#\"(?:[^\"]|\"(?!#))*\"#|r\"[^\"]*\"|\"(?:\\\\.|[^\"\\\\])*\")|(@[a-z_]+)|\\b(model|service|view|enum|route|test|import|as|from|extern|fn|let|mut|state|derived|render|on_mount|on_live|uses|requires|ensures|where|if|else|match|for|in|while|break|continue|return|assert|bind|true|false|ok|err|some|None|Ok|Err|Some)\\b|\\b(String|Int|Float|Bool|Void|List|Map|Option|Result|Action|Page|Column|Row|Grid|Split|Card|Divider|Slot|Heading|Subheading|Text|Badge|Stat|ProgressBar|Banner|EmptyState|Image|Price|SpecRow|Link|Spinner|Avatar|Table|CodeBlock|Splash|Modal|Input|Textarea|Select|Button|Checkbox|Tabs)\\b|\\b(\\d+(?:\\.\\d+)?)\\b",
+"g"
+);
+const out = [];
+let last = 0;
+let m;
+while ((m = re.exec(src)) !== null) {
+if (m.index > last) out.push(src.slice(last, m.index));
+const cls = m[1] ? "ae-tok-cm" : m[2] ? "ae-tok-str" : m[3] ? "ae-tok-dec" : m[4] ? "ae-tok-kw" : m[5] ? "ae-tok-ty" : "ae-tok-num";
+out.push(__ae_h("span", { className: cls }, [m[0]]));
+last = re.lastIndex;
+}
+if (last < src.length) out.push(src.slice(last));
+return out;
+}
 function __ae_patch(root, oldVNode, newVNode) {
 return __ae_patchNode(root, oldVNode, newVNode, 0);
 }
@@ -1051,6 +1159,8 @@ const derived_is_editing = () => ((!__ae_eq(state.editing_id, "")));
 const derived_summary = () => (summarize_todos(state.todos));
 const derived_visible_items = () => (visible_todos(state.todos, state.status_filter, state.category_filter, state.search_query, state.sort_order));
 const derived_has_search_or_category = () => (((len(state.search_query.trim()) > 0) || (!__ae_eq(state.category_filter, "Todas las categorías"))));
+const __ae_snapshotState = () => Object.fromEntries(Object.entries(state).map(([k, v]) => [k, Array.isArray(v) ? v.slice() : v]));
+const __ae_restoreState = (snap) => { Object.assign(state, snap); __ae_schedule(); };
 let __disposed = false;
 let __scheduled = false;
 let __prevVNode = null;

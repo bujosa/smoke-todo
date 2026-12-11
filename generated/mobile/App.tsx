@@ -517,6 +517,32 @@ return err(String((e && e.message) || e));
 },
 },
 };
+const realtime = {
+async publish(channel: string, payload: string): Promise<boolean> {
+try {
+const headers: Record<string, string> = { "Content-Type": "application/json" };
+if (__aeAuthToken) headers["Authorization"] = `Bearer ${__aeAuthToken}`;
+const res = await fetch(`${AETHER_API_URL}/_aether/ws/publish`, {
+method: "POST",
+headers,
+body: JSON.stringify({ channel: String(channel), payload: String(payload) }),
+});
+return res.ok;
+} catch (_) {
+return false;
+}
+},
+async presence(channel: string): Promise<number> {
+try {
+const res = await fetch(`${AETHER_API_URL}/_aether/ws/stats?channel=${encodeURIComponent(String(channel))}`);
+if (!res.ok) return 0;
+const data: any = await res.json();
+return Number((data && data.channels && data.channels[String(channel)]) || 0);
+} catch (_) {
+return 0;
+}
+},
+};
 function __ae_tokenStyle(opts: { width?: any; radius?: any; tone?: any; hide_on?: any; grow?: any }, theme: any, isCompact: boolean): any {
 const s: any = {};
 if (opts.hide_on === "mobile" && isCompact) return { display: "none" };
@@ -853,6 +879,8 @@ stateRef.current = state;
 const state = stateRef.current;
 const [snap, __ae_setSnap] = useState<any>(() => ({ ...stateRef.current }));
 const __ae_sync = () => __ae_setSnap({ ...stateRef.current });
+const __ae_snapshotState = () => Object.fromEntries(Object.entries(state).map(([k, v]) => [k, Array.isArray(v) ? v.slice() : v]));
+const __ae_restoreState = (s: any) => { Object.assign(state, s); __ae_sync(); };
 const focusRefs = useRef<Record<string, any>>({});
 const [toastMsg, setToastMsg] = useState<string>("");
 const toastTimerRef = useRef<any>(null);
@@ -864,6 +892,7 @@ toastTimerRef.current = setTimeout(() => setToastMsg(""), 2600);
 };
 const ui = {
 toast(msg: string) { __showToast(msg); },
+copy(text: string) { __showToast("Copied"); },
 celebrate() { device.haptics.impact("medium"); },
 pulse(_controlId: string) { device.haptics.impact("light"); },
 burst(_controlId: string, label?: string) { device.haptics.impact("light"); if (label) __showToast(label); },
@@ -1591,4 +1620,10 @@ tableHeadCell: { flex: 1, fontSize: 11, fontWeight: "700", textTransform: "upper
 tableRow: { flexDirection: "row", borderBottomWidth: 1, paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
 tableCell: { flex: 1, fontSize: 14 },
 tableEmpty: { padding: 20, textAlign: "center", fontSize: 14 },
+codeBlock: { backgroundColor: "#060912", borderRadius: 12, borderWidth: 1, borderColor: "#1E293B", overflow: "hidden", width: "100%" },
+codeBlockHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 8, backgroundColor: "#0F172A", borderBottomWidth: 1, borderBottomColor: "#1E293B" },
+codeBlockTitle: { fontSize: 12, fontWeight: "600", color: "#94A3B8" },
+codeBlockCopy: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: "rgba(99,102,241,0.2)" },
+codeBlockCopyText: { fontSize: 11, fontWeight: "700", color: "#C7D2FE" },
+codeBlockText: { padding: 14, fontFamily: "Menlo", fontSize: 12.5, lineHeight: 20, color: "#E2E8F0" },
 });
