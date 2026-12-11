@@ -667,6 +667,176 @@ response: typeof response === "string" ? response : JSON.stringify(response === 
 });
 },
 };
+const __aeMailbox = [];
+let __aeEmailTestMode = false;
+function __ae_email_reset() { __aeMailbox.length = 0; __aeEmailTestMode = true; }
+const email = {
+async send(a, b, c, d) {
+const opts = (a && typeof a === "object" && !Array.isArray(a))
+? a
+: Object.assign({ to: a, subject: b, body: c }, d || {});
+const to = String(opts.to || "").trim();
+const subject = String(opts.subject || "").trim();
+const body = String(opts.body ?? "");
+const html = opts.html ? String(opts.html) : "";
+const from = String(opts.from || __ae_ai_env("AETHER_EMAIL_FROM") || "noreply@aether.local");
+if (!to) return err("email.send: 'to' address is required");
+const msgId = "msg-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+const record = { id: msgId, to, from, subject, body, html, sent_at: new Date().toISOString() };
+const resendKey = !__aeEmailTestMode ? __ae_ai_env("RESEND_API_KEY") : "";
+const sgKey = !__aeEmailTestMode ? __ae_ai_env("SENDGRID_API_KEY") : "";
+const pmKey = !__aeEmailTestMode ? __ae_ai_env("POSTMARK_TOKEN") : "";
+try {
+if (resendKey && typeof fetch === "function") {
+const res = await fetch("https://api.resend.com/emails", {
+method: "POST",
+headers: { "Content-Type": "application/json", "Authorization": "Bearer " + resendKey },
+body: JSON.stringify({ from, to: [to], subject, text: body, ...(html ? { html } : {}) }),
+});
+if (!res.ok) return err("Resend HTTP " + res.status + ": " + (await res.text()).slice(0, 200));
+const j = await res.json();
+return ok(String(j.id || msgId));
+}
+if (sgKey && typeof fetch === "function") {
+const content = [{ type: "text/plain", value: body }];
+if (html) content.push({ type: "text/html", value: html });
+const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
+method: "POST",
+headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sgKey },
+body: JSON.stringify({ personalizations: [{ to: [{ email: to }] }], from: { email: from }, subject, content }),
+});
+if (!res.ok) return err("SendGrid HTTP " + res.status + ": " + (await res.text()).slice(0, 200));
+return ok(msgId);
+}
+if (pmKey && typeof fetch === "function") {
+const res = await fetch("https://api.postmarkapp.com/email", {
+method: "POST",
+headers: { "Content-Type": "application/json", "X-Postmark-Server-Token": pmKey },
+body: JSON.stringify({ From: from, To: to, Subject: subject, TextBody: body, ...(html ? { HtmlBody: html } : {}) }),
+});
+if (!res.ok) return err("Postmark HTTP " + res.status + ": " + (await res.text()).slice(0, 200));
+return ok(msgId);
+}
+__aeMailbox.push(record);
+if (__aeMailbox.length > 200) __aeMailbox.shift();
+return ok(msgId);
+} catch (e) {
+return err("email.send error: " + __ae_errmsg(e));
+}
+},
+sent() { return __aeMailbox.length; },
+last_to() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].to) : None; },
+last_subject() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].subject) : None; },
+};
+function __ae_pure_sha256_bytes(bytes) {
+const K = [
+0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+];
+const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+const l = bytes.length;
+const padLen = ((l + 9 + 63) & ~63);
+const m = new Uint8Array(padLen);
+m.set(bytes);
+m[l] = 0x80;
+const view = new DataView(m.buffer);
+view.setUint32(padLen - 8, Math.floor((l * 8) / 0x100000000), false);
+view.setUint32(padLen - 4, (l * 8) >>> 0, false);
+const w = new Uint32Array(64);
+for (let off = 0; off < padLen; off += 64) {
+for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+for (let i = 16; i < 64; i++) {
+const s0 = ((w[i-15]>>>7)|(w[i-15]<<25)) ^ ((w[i-15]>>>18)|(w[i-15]<<14)) ^ (w[i-15]>>>3);
+const s1 = ((w[i-2]>>>17)|(w[i-2]<<15)) ^ ((w[i-2]>>>19)|(w[i-2]<<13)) ^ (w[i-2]>>>10);
+w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+}
+let [a,b,c,d,e,f,g,h] = H;
+for (let i = 0; i < 64; i++) {
+const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+const ch = (e & f) ^ ((~e) & g);
+const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+const maj = (a & b) ^ (a & c) ^ (b & c);
+const t2 = (S0 + maj) >>> 0;
+h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+}
+H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+}
+return H.map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+const __ae_crypto = {
+sha256(text) {
+const s = String(text ?? "");
+if (typeof crypto !== "undefined" && crypto && typeof crypto.createHash === "function") {
+return crypto.createHash("sha256").update(s, "utf8").digest("hex");
+}
+return __ae_pure_sha256_bytes(new TextEncoder().encode(s));
+},
+base64_encode(text) {
+const s = String(text ?? "");
+if (typeof Buffer !== "undefined") return Buffer.from(s, "utf8").toString("base64");
+let bin = "";
+for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);
+return btoa(bin);
+},
+base64_decode(b64) {
+try {
+const s = String(b64 ?? "").trim();
+if (!/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return err("Invalid base64 string");
+if (typeof Buffer !== "undefined") return ok(Buffer.from(s, "base64").toString("utf8"));
+const bin = atob(s);
+const bytes = new Uint8Array(bin.length);
+for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+return ok(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+} catch (e) {
+return err("Invalid base64: " + __ae_errmsg(e));
+}
+},
+uuid() { return rand.uuid(); },
+encrypt(plaintext) {
+if (typeof crypto === "undefined" || typeof crypto.createCipheriv !== "function") {
+return err("crypto.encrypt requires Node/Bun server runtime");
+}
+try {
+const secret = __ae_ai_env("AETHER_AUTH_SECRET") || "aether-dev-secret-change-me";
+const key = crypto.createHash("sha256").update(secret, "utf8").digest();
+const iv = crypto.randomBytes(12);
+const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+const ct = Buffer.concat([cipher.update(String(plaintext ?? ""), "utf8"), cipher.final()]);
+const tag = cipher.getAuthTag();
+return ok(`v1.${iv.toString("base64")}.${tag.toString("base64")}.${ct.toString("base64")}`);
+} catch (e) {
+return err("crypto.encrypt failed: " + __ae_errmsg(e));
+}
+},
+decrypt(payload) {
+if (typeof crypto === "undefined" || typeof crypto.createDecipheriv !== "function") {
+return err("crypto.decrypt requires Node/Bun server runtime");
+}
+try {
+const parts = String(payload ?? "").split(".");
+if (parts.length !== 4 || parts[0] !== "v1") return err("Invalid ciphertext format");
+const secret = __ae_ai_env("AETHER_AUTH_SECRET") || "aether-dev-secret-change-me";
+const key = crypto.createHash("sha256").update(secret, "utf8").digest();
+const iv = Buffer.from(parts[1], "base64");
+const tag = Buffer.from(parts[2], "base64");
+const ct = Buffer.from(parts[3], "base64");
+const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+decipher.setAuthTag(tag);
+const plain = Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+return ok(plain);
+} catch (e) {
+return err("crypto.decrypt failed: " + __ae_errmsg(e));
+}
+},
+};
 const __AE_NET_ERR = "No se pudo conectar. Inténtalo de nuevo.";
 let __aeAuthToken = (() => {
 try {
@@ -1115,6 +1285,63 @@ __aeModalClose();
 function __ae_h(tag, props, children, key = null) {
 return { tag, props: props || {}, children: (children || []).flat(), key };
 }
+const __aeSvgTags = new Set(["svg", "g", "path", "rect", "polyline", "polygon", "circle", "line", "text", "title"]);
+function __ae_renderChart(kind, title, labels, values, tone, height, key = null) {
+const ls = Array.isArray(labels) ? labels.map(String) : [];
+const vs = Array.isArray(values) ? values.map((v) => Number(v) || 0) : [];
+const n = Math.max(ls.length, vs.length);
+const h = Math.max(110, Number(height) || 180);
+const w = 480;
+const padL = 28, padR = 16, padT = 18, padB = 30;
+const cw = w - padL - padR;
+const ch = h - padT - padB;
+const maxVal = Math.max(1, ...vs.map((v) => Math.abs(v)));
+const colors = { accent: "#6366f1", success: "#10b981", warning: "#f59e0b", danger: "#ef4444", neutral: "#64748b" };
+const stroke = colors[String(tone || "accent")] || colors.accent;
+const svgKids = [
+__ae_h("line", { x1: padL, y1: padT + ch, x2: w - padR, y2: padT + ch, stroke: "rgba(148,163,184,0.28)", "stroke-width": "1" }, []),
+__ae_h("line", { x1: padL, y1: padT + ch / 2, x2: w - padR, y2: padT + ch / 2, stroke: "rgba(148,163,184,0.14)", "stroke-dasharray": "3 3", "stroke-width": "1" }, []),
+];
+const k = String(kind || "bar").toLowerCase();
+if (n > 0) {
+if (k === "line" || k === "area") {
+const pts = [];
+for (let i = 0; i < n; i++) {
+const val = vs[i] || 0;
+const x = padL + (n === 1 ? cw / 2 : (i / (n - 1)) * cw);
+const y = padT + ch - (Math.max(0, val) / maxVal) * ch;
+pts.push([x, y, val, ls[i] || String(i + 1)]);
+}
+const ptStr = pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+if (k === "area") {
+const poly = `${padL},${padT + ch} ${ptStr} ${pts[pts.length - 1][0].toFixed(1)},${padT + ch}`;
+svgKids.push(__ae_h("polygon", { points: poly, fill: stroke, "fill-opacity": "0.18" }, []));
+}
+svgKids.push(__ae_h("polyline", { points: ptStr, fill: "none", stroke, "stroke-width": "2.6", "stroke-linecap": "round", "stroke-linejoin": "round" }, []));
+for (const [x, y, val, lbl] of pts) {
+svgKids.push(__ae_h("circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: "4", fill: stroke }, [__ae_h("title", {}, [`${lbl}: ${val}`])]));
+svgKids.push(__ae_h("text", { x: x.toFixed(1), y: (h - 8).toFixed(1), "text-anchor": "middle", fill: "currentColor", opacity: "0.68", "font-size": "10.5" }, [lbl.slice(0, 10)]));
+}
+} else {
+const slot = cw / n;
+const bw = Math.max(10, Math.min(44, slot * 0.62));
+for (let i = 0; i < n; i++) {
+const val = vs[i] || 0;
+const lbl = ls[i] || String(i + 1);
+const bh = Math.max(2, (Math.max(0, val) / maxVal) * ch);
+const x = padL + i * slot + (slot - bw) / 2;
+const y = padT + ch - bh;
+svgKids.push(__ae_h("rect", { x: x.toFixed(1), y: y.toFixed(1), width: bw.toFixed(1), height: bh.toFixed(1), rx: "5", fill: stroke, opacity: "0.9" }, [__ae_h("title", {}, [`${lbl}: ${val}`])]));
+svgKids.push(__ae_h("text", { x: (x + bw / 2).toFixed(1), y: Math.max(11, y - 5).toFixed(1), "text-anchor": "middle", fill: "currentColor", opacity: "0.78", "font-size": "10" }, [String(val)]));
+svgKids.push(__ae_h("text", { x: (x + bw / 2).toFixed(1), y: (h - 8).toFixed(1), "text-anchor": "middle", fill: "currentColor", opacity: "0.68", "font-size": "10.5" }, [lbl.slice(0, 10)]));
+}
+}
+}
+const kids = [];
+if (title) kids.push(__ae_h("div", { className: "ae-chart-title" }, [String(title)]));
+kids.push(__ae_h("svg", { className: "ae-chart-svg", viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "xMidYMid meet" }, svgKids));
+return __ae_h("div", { className: "ae-chart" }, kids, key);
+}
 function __ae_applyProps(el, prevProps, nextProps) {
 el.__aeHandlers = el.__aeHandlers || {};
 const keys = new Set([...Object.keys(prevProps || {}), ...Object.keys(nextProps || {})]);
@@ -1122,7 +1349,11 @@ for (const k of keys) {
 const v = nextProps[k];
 if (k === "className") {
 const nextCls = v || "";
-if (el.className !== nextCls) el.className = nextCls;
+if (typeof SVGElement !== "undefined" && el instanceof SVGElement) {
+if (el.getAttribute("class") !== nextCls) el.setAttribute("class", nextCls);
+} else if (el.className !== nextCls) {
+el.className = nextCls;
+}
 } else if (k === "style") {
 if (v == null) el.removeAttribute("style");
 else if (el.getAttribute("style") !== v) el.setAttribute("style", v);
@@ -1161,7 +1392,9 @@ function __ae_createDom(vnode) {
 if (typeof vnode === "string" || typeof vnode === "number") {
 return document.createTextNode(String(vnode));
 }
-const el = document.createElement(vnode.tag);
+const el = __aeSvgTags.has(vnode.tag)
+? document.createElementNS("http://www.w3.org/2000/svg", vnode.tag)
+: document.createElement(vnode.tag);
 for (const child of vnode.children) {
 el.appendChild(__ae_createDom(child));
 }

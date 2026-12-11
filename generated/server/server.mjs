@@ -675,6 +675,176 @@ response: typeof response === "string" ? response : JSON.stringify(response === 
 });
 },
 };
+const __aeMailbox = [];
+let __aeEmailTestMode = false;
+function __ae_email_reset() { __aeMailbox.length = 0; __aeEmailTestMode = true; }
+const email = {
+async send(a, b, c, d) {
+const opts = (a && typeof a === "object" && !Array.isArray(a))
+? a
+: Object.assign({ to: a, subject: b, body: c }, d || {});
+const to = String(opts.to || "").trim();
+const subject = String(opts.subject || "").trim();
+const body = String(opts.body ?? "");
+const html = opts.html ? String(opts.html) : "";
+const from = String(opts.from || __ae_ai_env("AETHER_EMAIL_FROM") || "noreply@aether.local");
+if (!to) return err("email.send: 'to' address is required");
+const msgId = "msg-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+const record = { id: msgId, to, from, subject, body, html, sent_at: new Date().toISOString() };
+const resendKey = !__aeEmailTestMode ? __ae_ai_env("RESEND_API_KEY") : "";
+const sgKey = !__aeEmailTestMode ? __ae_ai_env("SENDGRID_API_KEY") : "";
+const pmKey = !__aeEmailTestMode ? __ae_ai_env("POSTMARK_TOKEN") : "";
+try {
+if (resendKey && typeof fetch === "function") {
+const res = await fetch("https://api.resend.com/emails", {
+method: "POST",
+headers: { "Content-Type": "application/json", "Authorization": "Bearer " + resendKey },
+body: JSON.stringify({ from, to: [to], subject, text: body, ...(html ? { html } : {}) }),
+});
+if (!res.ok) return err("Resend HTTP " + res.status + ": " + (await res.text()).slice(0, 200));
+const j = await res.json();
+return ok(String(j.id || msgId));
+}
+if (sgKey && typeof fetch === "function") {
+const content = [{ type: "text/plain", value: body }];
+if (html) content.push({ type: "text/html", value: html });
+const res = await fetch("https://api.sendgrid.com/v3/mail/send", {
+method: "POST",
+headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sgKey },
+body: JSON.stringify({ personalizations: [{ to: [{ email: to }] }], from: { email: from }, subject, content }),
+});
+if (!res.ok) return err("SendGrid HTTP " + res.status + ": " + (await res.text()).slice(0, 200));
+return ok(msgId);
+}
+if (pmKey && typeof fetch === "function") {
+const res = await fetch("https://api.postmarkapp.com/email", {
+method: "POST",
+headers: { "Content-Type": "application/json", "X-Postmark-Server-Token": pmKey },
+body: JSON.stringify({ From: from, To: to, Subject: subject, TextBody: body, ...(html ? { HtmlBody: html } : {}) }),
+});
+if (!res.ok) return err("Postmark HTTP " + res.status + ": " + (await res.text()).slice(0, 200));
+return ok(msgId);
+}
+__aeMailbox.push(record);
+if (__aeMailbox.length > 200) __aeMailbox.shift();
+return ok(msgId);
+} catch (e) {
+return err("email.send error: " + __ae_errmsg(e));
+}
+},
+sent() { return __aeMailbox.length; },
+last_to() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].to) : None; },
+last_subject() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].subject) : None; },
+};
+function __ae_pure_sha256_bytes(bytes) {
+const K = [
+0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+];
+const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+const l = bytes.length;
+const padLen = ((l + 9 + 63) & ~63);
+const m = new Uint8Array(padLen);
+m.set(bytes);
+m[l] = 0x80;
+const view = new DataView(m.buffer);
+view.setUint32(padLen - 8, Math.floor((l * 8) / 0x100000000), false);
+view.setUint32(padLen - 4, (l * 8) >>> 0, false);
+const w = new Uint32Array(64);
+for (let off = 0; off < padLen; off += 64) {
+for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+for (let i = 16; i < 64; i++) {
+const s0 = ((w[i-15]>>>7)|(w[i-15]<<25)) ^ ((w[i-15]>>>18)|(w[i-15]<<14)) ^ (w[i-15]>>>3);
+const s1 = ((w[i-2]>>>17)|(w[i-2]<<15)) ^ ((w[i-2]>>>19)|(w[i-2]<<13)) ^ (w[i-2]>>>10);
+w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+}
+let [a,b,c,d,e,f,g,h] = H;
+for (let i = 0; i < 64; i++) {
+const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+const ch = (e & f) ^ ((~e) & g);
+const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+const maj = (a & b) ^ (a & c) ^ (b & c);
+const t2 = (S0 + maj) >>> 0;
+h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+}
+H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+}
+return H.map((x) => x.toString(16).padStart(8, "0")).join("");
+}
+const __ae_crypto = {
+sha256(text) {
+const s = String(text ?? "");
+if (typeof crypto !== "undefined" && crypto && typeof crypto.createHash === "function") {
+return crypto.createHash("sha256").update(s, "utf8").digest("hex");
+}
+return __ae_pure_sha256_bytes(new TextEncoder().encode(s));
+},
+base64_encode(text) {
+const s = String(text ?? "");
+if (typeof Buffer !== "undefined") return Buffer.from(s, "utf8").toString("base64");
+let bin = "";
+for (const b of new TextEncoder().encode(s)) bin += String.fromCharCode(b);
+return btoa(bin);
+},
+base64_decode(b64) {
+try {
+const s = String(b64 ?? "").trim();
+if (!/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return err("Invalid base64 string");
+if (typeof Buffer !== "undefined") return ok(Buffer.from(s, "base64").toString("utf8"));
+const bin = atob(s);
+const bytes = new Uint8Array(bin.length);
+for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+return ok(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+} catch (e) {
+return err("Invalid base64: " + __ae_errmsg(e));
+}
+},
+uuid() { return rand.uuid(); },
+encrypt(plaintext) {
+if (typeof crypto === "undefined" || typeof crypto.createCipheriv !== "function") {
+return err("crypto.encrypt requires Node/Bun server runtime");
+}
+try {
+const secret = __ae_ai_env("AETHER_AUTH_SECRET") || "aether-dev-secret-change-me";
+const key = crypto.createHash("sha256").update(secret, "utf8").digest();
+const iv = crypto.randomBytes(12);
+const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+const ct = Buffer.concat([cipher.update(String(plaintext ?? ""), "utf8"), cipher.final()]);
+const tag = cipher.getAuthTag();
+return ok(`v1.${iv.toString("base64")}.${tag.toString("base64")}.${ct.toString("base64")}`);
+} catch (e) {
+return err("crypto.encrypt failed: " + __ae_errmsg(e));
+}
+},
+decrypt(payload) {
+if (typeof crypto === "undefined" || typeof crypto.createDecipheriv !== "function") {
+return err("crypto.decrypt requires Node/Bun server runtime");
+}
+try {
+const parts = String(payload ?? "").split(".");
+if (parts.length !== 4 || parts[0] !== "v1") return err("Invalid ciphertext format");
+const secret = __ae_ai_env("AETHER_AUTH_SECRET") || "aether-dev-secret-change-me";
+const key = crypto.createHash("sha256").update(secret, "utf8").digest();
+const iv = Buffer.from(parts[1], "base64");
+const tag = Buffer.from(parts[2], "base64");
+const ct = Buffer.from(parts[3], "base64");
+const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+decipher.setAuthTag(tag);
+const plain = Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+return ok(plain);
+} catch (e) {
+return err("crypto.decrypt failed: " + __ae_errmsg(e));
+}
+},
+};
 function __ae_db_plain(v) {
 if (v && typeof v === "object" && v._tag === "Some") return v.value;
 if (v === undefined || (v && typeof v === "object" && v._tag === "None")) return null;
@@ -1807,6 +1977,21 @@ if (v !== undefined) return some(Array.isArray(v) ? v.join(", ") : String(v));
 if (__aeTestHttpHeaders.has(k)) return some(__aeTestHttpHeaders.get(k));
 return None;
 },
+cookie(name) {
+const target = String(name || "").trim();
+if (!target) return None;
+const hdr = http.header("cookie");
+if (!hdr || hdr._tag !== "Some") return None;
+for (const part of String(hdr.value).split(";")) {
+const eq = part.indexOf("=");
+if (eq < 0) continue;
+if (part.slice(0, eq).trim() === target) {
+try { return some(decodeURIComponent(part.slice(eq + 1).trim())); }
+catch (_) { return some(part.slice(eq + 1).trim()); }
+}
+}
+return None;
+},
 method() {
 const store = __aeAuthStore.getStore();
 return (store && store.req && store.req.method) || "";
@@ -1887,6 +2072,87 @@ return true;
 async presence(channel) {
 const set = __aeWsRooms.get(String(channel || "default"));
 return set ? set.size : 0;
+},
+};
+const __aeQueueStore = [];
+let __aeQueueWorkers = new Map();
+let __aeQueueRunning = false;
+function __ae_queue_register(workers) {
+__aeQueueWorkers = new Map();
+for (const w of workers || []) {
+__aeQueueWorkers.set(String(w.topic), w);
+}
+}
+function __ae_queue_reset() { __aeQueueStore.length = 0; }
+function __ae_queue_stats() {
+let pending = 0, running = 0, completed = 0, dead = 0;
+for (const j of __aeQueueStore) {
+if (j.status === "pending") pending++;
+else if (j.status === "running") running++;
+else if (j.status === "completed") completed++;
+else if (j.status === "dead") dead++;
+}
+return { pending, running, completed, dead, total: __aeQueueStore.length, workers: Array.from(__aeQueueWorkers.keys()) };
+}
+const queue = {
+enqueue(topic, payload) {
+const t = String(topic || "default");
+const w = __aeQueueWorkers.get(t);
+const id = "job-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+__aeQueueStore.push({
+id,
+topic: t,
+payload: String(payload ?? ""),
+status: "pending",
+attempts: 0,
+max_retries: w && w.retries > 0 ? w.retries : 3,
+last_error: "",
+created_at: Date.now(),
+});
+return id;
+},
+pending(topic) {
+const t = String(topic || "");
+return __aeQueueStore.filter((j) => j.status === "pending" && (!t || j.topic === t)).length;
+},
+dead_letters(topic) {
+const t = String(topic || "");
+return __aeQueueStore.filter((j) => j.status === "dead" && (!t || j.topic === t)).length;
+},
+async drain() {
+if (__aeQueueRunning) return 0;
+__aeQueueRunning = true;
+let processed = 0;
+try {
+for (const job of __aeQueueStore) {
+if (job.status !== "pending") continue;
+const worker = __aeQueueWorkers.get(job.topic);
+if (!worker || typeof worker.run !== "function") continue;
+job.status = "running";
+while (job.attempts < job.max_retries) {
+job.attempts += 1;
+try {
+const res = await worker.run(job.payload);
+if (res && typeof res === "object" && res._tag === "Err") {
+job.last_error = String(res.error || "Worker returned Err");
+} else {
+job.status = "completed";
+processed += 1;
+break;
+}
+} catch (e) {
+job.last_error = String(e && e.message ? e.message : e);
+}
+}
+if (job.status !== "completed") {
+job.status = "dead";
+processed += 1;
+}
+}
+} finally {
+__aeQueueRunning = false;
+}
+return processed;
 },
 };
 function Todo(input = {}) {
@@ -2135,6 +2401,9 @@ const __aetherPolicy = {
 const __aetherOpenApiJson = "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"Mis tareas — Aether Todo\",\"version\":\"1.0.0\",\"description\":\"Auto-generated by Aether Compiler v0.8.0\"},\"paths\":{\"/_aether/rpc/Todos/create\":{\"post\":{\"operationId\":\"rpc.Todos.create\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.create(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/edit\":{\"post\":{\"operationId\":\"rpc.Todos.edit\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.edit(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/list\":{\"post\":{\"operationId\":\"rpc.Todos.list\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.list()\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"net\"]}},\"/_aether/rpc/Todos/set_archived\":{\"post\":{\"operationId\":\"rpc.Todos.set_archived\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_archived(id: String, archived: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_done\":{\"post\":{\"operationId\":\"rpc.Todos.set_done\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_done(id: String, done: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_pinned\":{\"post\":{\"operationId\":\"rpc.Todos.set_pinned\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_pinned(id: String, pinned: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}}},\"components\":{\"securitySchemes\":{\"BearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"Aether-HMAC\"}},\"schemas\":{\"Todo\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"priority\":{\"type\":\"string\"},\"category\":{\"type\":\"string\"},\"done\":{\"type\":\"boolean\"},\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"created_at\":{\"type\":\"integer\"}},\"required\":[\"id\",\"title\"]},\"TodoSummary\":{\"type\":\"object\",\"properties\":{\"pending\":{\"type\":\"integer\"},\"completed\":{\"type\":\"integer\"},\"total\":{\"type\":\"integer\"}},\"required\":[\"pending\",\"completed\",\"total\"]},\"ErrorResponse\":{\"type\":\"object\",\"properties\":{\"error\":{\"type\":\"string\"}},\"required\":[\"error\"]}}}}";
 const __aetherJobs = [
 ];
+const __aetherWorkers = [
+];
+__ae_queue_register(__aetherWorkers);
 const __aetherServices = { Todos };
 const __aetherAuthMeta = {};
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2817,7 +3086,7 @@ if (url.pathname === "/_aether/health") {
 const wsStats = __aeWsStats(null);
 sendJson(res, 200, {
 ok: true,
-runtime: "aether-v1.2",
+runtime: "aether-v1.3",
 db_driver: db.driver,
 cloud_sync: __aeCloudSync.mode,
 cloud_sync_pushed: __aeCloudSync.pushed,
@@ -2827,12 +3096,23 @@ ws_clients: wsStats.total,
 services: Object.keys(__aetherServices),
 http_routes: __aetherHttpRoutes.length,
 jobs: __aetherJobs.length,
+workers: __aetherWorkers.length,
 openapi: "/_aether/openapi.json",
 docs: "/_aether/docs",
 metrics: "/_aether/metrics",
+queues: "/_aether/queues",
+mailbox: "/_aether/mailbox",
 ws: "/_aether/ws",
 upload: "/_aether/upload",
 });
+return;
+}
+if (url.pathname === "/_aether/queues" && req.method === "GET") {
+sendJson(res, 200, __ae_queue_stats(), { "Cache-Control": "no-store" });
+return;
+}
+if (url.pathname === "/_aether/mailbox" && req.method === "GET") {
+sendJson(res, 200, { count: __aeMailbox.length, messages: __aeMailbox }, { "Cache-Control": "no-store" });
 return;
 }
 if (url.pathname === "/_aether/metrics" && req.method === "GET") {
@@ -3482,6 +3762,11 @@ if (__aeDevHook && typeof __aeDevHook.attachServer === "function") {
 __aeDevHook.attachServer(server, db);
 }
 const __aeJobTimers = [];
+if (process.env.AETHER_DISABLE_JOBS !== "1" && __aetherWorkers.length > 0) {
+const qt = setInterval(() => { queue.drain().catch(() => {}); }, 250);
+qt.unref();
+__aeJobTimers.push(qt);
+}
 if (process.env.AETHER_DISABLE_JOBS !== "1" && __aetherJobs.length > 0) {
 for (const job of __aetherJobs) {
 let running = false;
