@@ -6,6 +6,10 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { fileURLToPath } from "node:url";
+for (const __k of Object.keys(process.env)) {
+const __old = "AETHER_" + __k.slice(8);
+if (__k.startsWith("ORKALIO_") && process.env[__old] === undefined) process.env[__old] = process.env[__k];
+}
 function ok(value) { return { _tag: "Ok", value }; }
 function err(error) { return { _tag: "Err", error }; }
 function some(value) { return { _tag: "Some", value }; }
@@ -18,9 +22,10 @@ function __ae_is_ok(v) { return Boolean(v && v._tag === "Ok"); }
 function __ae_is_err(v) { return Boolean(v && v._tag === "Err"); }
 function __ae_is_some(v) { return Boolean(v && v._tag === "Some"); }
 function __ae_is_none(v) { return Boolean(v && v._tag === "None"); }
+class __ae$Panic extends Error {}
 function __ae_unwrap(v) {
 if (v && (v._tag === "Ok" || v._tag === "Some")) return v.value;
-throw new Error("Aether unwrap failed: " + JSON.stringify(v));
+throw new __ae$Panic("unwrap failed: the value is " + __ae_show(v, true));
 }
 function __ae_unwrap_or(v, fallback) {
 if (v && (v._tag === "Ok" || v._tag === "Some")) return v.value;
@@ -86,7 +91,42 @@ for (let i = 0; i < 16; i++) out += Math.floor(Math.random() * 16).toString(16);
 return out;
 }
 function now() { return Date.now(); }
-function print(...args) { console.log(...args); }
+function __ae_show(v, nested) {
+if (typeof v === "string") return nested ? JSON.stringify(v) : v;
+if (v === null || v === undefined) return "none";
+if (typeof v === "function") return "<fn>";
+if (typeof v !== "object") return String(v);
+if (Array.isArray(v)) return "[" + v.map((x) => __ae_show(x, true)).join(", ") + "]";
+const proto = Object.getPrototypeOf(v);
+if (proto !== Object.prototype && proto !== null) return null;
+if (typeof v._tag === "string") {
+if (v._tag === "None") return "none";
+if (v._tag === "Ok") return "ok(" + __ae_show(v.value, true) + ")";
+if (v._tag === "Err") return "err(" + __ae_show(v.error, true) + ")";
+if (v._tag === "Some") return "some(" + __ae_show(v.value, true) + ")";
+return "value" in v ? v._tag + "(" + __ae_show(v.value, true) + ")" : v._tag;
+}
+const fields = Object.keys(v).map((k) => {
+const shown = __ae_show(v[k], true);
+return (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : JSON.stringify(k)) + ": " + (shown === null ? String(v[k]) : shown);
+});
+return "{" + fields.join(", ") + "}";
+}
+function __ae_text(v) {
+const shown = __ae_show(v, false);
+return shown === null ? String(v) : shown;
+}
+function __ae_assert_eq(left, right, equal, label) {
+if (__ae_eq(left, right) === equal) return;
+const show = (v) => { const s = __ae_show(v, true); return s === null ? String(v) : s; };
+throw new __ae$Panic(label + "\n  left:  " + show(left) + "\n  right: " + show(right));
+}
+function print(...args) {
+console.log(...args.map((a) => {
+const shown = __ae_show(a, false);
+return shown === null ? a : shown;
+}));
+}
 function floor(n) { return Math.floor(Number(n)); }
 function ceil(n) { return Math.ceil(Number(n)); }
 function round(n) { return Math.round(Number(n)); }
@@ -149,8 +189,23 @@ if (!Object.prototype.hasOwnProperty.call(m, key)) return false;
 delete m[key];
 return true;
 }
+let __ae_taskContext;
 const time = {
-wait(ms) { return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0))); },
+wait(ms) {
+return new Promise((resolve, reject) => {
+const signal = __ae_taskContext?.getStore();
+const timer = setTimeout(() => {
+signal?.removeEventListener("abort", cancel);
+resolve();
+}, Math.max(0, Number(ms) || 0));
+function cancel() {
+clearTimeout(timer);
+reject(new Error("Task cancelled"));
+}
+if (signal?.aborted) cancel();
+else signal?.addEventListener("abort", cancel, {once:true});
+});
+},
 now() { return Date.now(); },
 iso() { return new Date().toISOString(); },
 };
@@ -188,6 +243,64 @@ return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20
 pick(list) {
 if (!Array.isArray(list) || list.length === 0) return None;
 return some(list[Math.floor(this.float() * list.length)]);
+},
+};
+const math = {
+sin(x) { return Math.sin(Number(x)); },
+cos(x) { return Math.cos(Number(x)); },
+sqrt(x) { return Math.sqrt(Number(x)); },
+atan2(y, x) { return Math.atan2(Number(y), Number(x)); },
+pi() { return Math.PI; },
+lerp(a, b, t) {
+const from = Number(a), to = Number(b), at = Number(t);
+return at === 1 ? to : from + (to - from) * at;
+},
+};
+const physics = {
+fall(y0, vy, g, t) {
+const at = Number(t);
+return Number(y0) + Number(vy) * at + 0.5 * Number(g) * at * at;
+},
+bounce(y0, vy, g, floor, restitution, t) {
+const ground = Number(floor), a = Math.abs(Number(g)), at = Math.max(0, Number(t));
+const e = Math.min(1, Math.max(0, Number(restitution)));
+const down = Number(g) > 0 || (Number(g) === 0 && ground >= Number(y0)) ? 1 : -1;
+const h0 = Math.max(0, (ground - Number(y0)) * down), u = -Number(vy) * down;
+const place = h => ground - down * Math.max(0, h);
+if (a === 0) {
+if (!(u < 0) || at * -u <= h0) return place(h0 + u * at);
+return place(e * (at * -u - h0));
+}
+const impact = Math.sqrt(u * u + 2 * a * h0), first = (u + impact) / a;
+if (!(at > first)) return place(h0 + u * at - 0.5 * a * at * at);
+let rest = at - first, speed = e * impact, flight = 2 * speed / a;
+if (!(flight > 0)) return ground;
+if (e === 1) rest %= flight;
+for (let i = 0; i < 256 && rest > flight; i++) {
+rest -= flight;
+speed *= e;
+flight = 2 * speed / a;
+}
+if (rest > flight) {
+const left = 1 - rest * (1 - e) / flight;
+if (!(left > 0)) return ground;
+const done = Math.pow(e, Math.floor(Math.log(left) / Math.log(e)));
+rest = Math.max(0, rest - flight * (1 - done) / (1 - e));
+speed *= done;
+flight = 2 * speed / a;
+while (rest > flight && flight > 0) {
+rest -= flight;
+speed *= e;
+flight = 2 * speed / a;
+}
+if (!(flight > 0)) return ground;
+}
+return place(speed * rest - 0.5 * a * rest * rest);
+},
+hit(x1, y1, r1, x2, y2, r2) {
+const dx = Number(x2) - Number(x1), dy = Number(y2) - Number(y1);
+const reach = Math.abs(Number(r1)) + Math.abs(Number(r2));
+return dx * dx + dy * dy <= reach * reach;
 },
 };
 function __ae_kind(v) {
@@ -293,6 +406,19 @@ function __ae_net_glob(pattern, target) {
 const parts = String(pattern).split("*").map((s) => s.replace(/[.+?^${}()|[\]\\\/-]/g, "\\$&"));
 return new RegExp("^" + parts.join(".*") + "$").test(target);
 }
+function __ae$requestScope(timeoutMs) {
+const group = __ae_taskContext?.getStore();
+if (group?.aborted) throw new Error("Task cancelled");
+const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const stop = () => controller?.abort();
+group?.addEventListener("abort", stop, {once:true});
+return { controller, finish() {
+if (timer) clearTimeout(timer);
+group?.removeEventListener("abort", stop);
+if (group?.aborted) throw new Error("Task cancelled");
+} };
+}
 async function __ae_net_request(method, url, body, opts) {
 const o = opts || {};
 const target = String(url);
@@ -309,8 +435,7 @@ return err(label + " blocked in tests: no net.mock matches '" + target + "'");
 }
 if (typeof fetch !== "function") return err(label + ": fetch is not available in this runtime");
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 10000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const headers = {};
 if (o.headers && typeof o.headers === "object") {
@@ -333,7 +458,7 @@ return ok(text);
 if (e && e.name === "AbortError") return err(label + " timed out after " + timeoutMs + "ms");
 return err("Network error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 }
 const net = {
@@ -363,14 +488,15 @@ const r = env.get(k);
 if (r && r._tag === "Some" && r.value) return String(r.value);
 }
 } catch (_) {}
-if (typeof globalThis !== "undefined" && globalThis.__aeEdgeEnv && globalThis.__aeEdgeEnv[k]) {
-return String(globalThis.__aeEdgeEnv[k]);
-}
 if (typeof process !== "undefined" && process.env && process.env[k]) {
 return String(process.env[k]);
 }
 return "";
 }
+const __aeMailbox = [];
+let __aeEmailTestMode = false;
+function __ae_email_reset() { __aeMailbox.length = 0; __aeEmailTestMode = true; }
+function __ae_bindProviders(__ae_ai_env) {
 function __ae_ai_match_mock(target) {
 if (__aeAiMocks === null) return null;
 const hay = String(target || "");
@@ -413,8 +539,7 @@ return err("ai.complete blocked in tests: no ai.mock matches '" + promptStr.slic
 if (typeof fetch !== "function") return err("ai: fetch is not available in this runtime");
 const { kind, model } = __ae_ai_provider(o.model);
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 30000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const sys = o.system ? String(o.system) : "";
 const temp = o.temperature !== undefined && o.temperature !== null ? Number(o.temperature) : undefined;
@@ -475,7 +600,7 @@ return ok(String(content));
 if (e && e.name === "AbortError") return err("ai request timed out after " + timeoutMs + "ms");
 return err("ai error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 }
 const ai = {
@@ -501,8 +626,7 @@ return ok(acc);
 if (typeof fetch !== "function") return err("ai.stream: fetch is not available in this runtime");
 const { kind, model } = __ae_ai_provider(o.model);
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 60000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const sys = o.system ? String(o.system) : "";
 const temp = o.temperature !== undefined && o.temperature !== null ? Number(o.temperature) : undefined;
@@ -585,7 +709,7 @@ return ok(full);
 if (e && e.name === "AbortError") return err("ai.stream timed out after " + timeoutMs + "ms");
 return err("ai.stream error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 },
 async extract(dec, modelName, schemaJson, prompt, opts) {
@@ -616,8 +740,7 @@ return err("ai.embed invalid mock JSON: " + __ae_errmsg(e));
 if (typeof fetch !== "function") return err("ai.embed: fetch is not available in this runtime");
 const model = String(o.model || __ae_ai_env("AI_EMBED_MODEL") || "text-embedding-3-small");
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 30000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const isGemini = model.toLowerCase().includes("gemini") || (!__ae_ai_env("OPENAI_API_KEY") && !__ae_ai_env("AI_API_KEY") && Boolean(__ae_ai_env("GEMINI_API_KEY")));
 let url = "";
@@ -653,7 +776,7 @@ return ok(vec.map(Number));
 if (e && e.name === "AbortError") return err("ai.embed timed out after " + timeoutMs + "ms");
 return err("ai.embed error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 },
 cosine(a, b) {
@@ -675,9 +798,6 @@ response: typeof response === "string" ? response : JSON.stringify(response === 
 });
 },
 };
-const __aeMailbox = [];
-let __aeEmailTestMode = false;
-function __ae_email_reset() { __aeMailbox.length = 0; __aeEmailTestMode = true; }
 const email = {
 async send(a, b, c, d) {
 const opts = (a && typeof a === "object" && !Array.isArray(a))
@@ -736,6 +856,9 @@ sent() { return __aeMailbox.length; },
 last_to() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].to) : None; },
 last_subject() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].subject) : None; },
 };
+return {ai, email};
+}
+const {ai, email} = __ae_bindProviders(__ae_ai_env);
 function __ae_pure_sha256_bytes(bytes) {
 const K = [
 0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
@@ -845,6 +968,253 @@ return err("crypto.decrypt failed: " + __ae_errmsg(e));
 }
 },
 };
+__ae_taskContext = new AsyncLocalStorage();
+async function __ae_parallel(mode, input, limit, timeout, apply) {
+if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647) {
+return err("Invalid task timeout");
+}
+if (!Number.isSafeInteger(limit) || limit < 1 || limit > 32) {
+return err("Invalid task limit");
+}
+if (!Array.isArray(input)) return err("Expected a task list");
+const parent = __ae_taskContext.getStore();
+if (parent?.aborted) return err("Task cancelled");
+const controller = new AbortController();
+const signal = controller.signal;
+const deadline = globalThis.performance.now() + timeout;
+const items = apply ? input.slice() : input;
+const values = new Array(items.length);
+let cursor = 0, outcome, panic;
+const finish = result => {
+if (!signal.aborted) {
+outcome = result;
+controller.abort();
+}
+};
+const stop = () => finish(err("Task cancelled"));
+const expire = () => finish(err("Task timed out"));
+parent?.addEventListener("abort", stop, {once:true});
+const timer = setTimeout(expire, timeout);
+async function worker() {
+let turns = 0;
+while (!signal.aborted && cursor < items.length) {
+if (++turns % 256 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+if (signal.aborted || cursor >= items.length) return;
+if (globalThis.performance.now() >= deadline) return expire();
+const index = cursor++;
+let result;
+try {
+result = apply ? await apply(items[index]) : await items[index]();
+} catch (e) {
+if (e instanceof __ae$Panic) {
+panic ??= e;
+stop();
+return;
+}
+result = e?.__aeBail === true ? e.v : err(__ae_errmsg(e));
+}
+if (signal.aborted) return;
+if (globalThis.performance.now() >= deadline) return expire();
+if (!__ae_is_ok(result) && !__ae_is_err(result)) result = ok(result === undefined ? true : result);
+else if (__ae_is_err(result) && typeof result.error !== "string") {
+return finish(err("A parallel task error must be a String"));
+}
+if (mode === "race" || (mode === "any" && __ae_is_ok(result))) return finish(result);
+if (mode === "settle" || mode === "any") values[index] = result;
+else if (__ae_is_err(result)) return finish(result);
+else values[index] = result.value;
+}
+}
+try {
+await __ae_taskContext.run(signal, () =>
+Promise.all(Array.from({length:Math.min(items.length, limit)}, worker)));
+if (panic) throw panic;
+return outcome ?? (mode === "any" ? values[0] : ok(values));
+} finally {
+clearTimeout(timer);
+parent?.removeEventListener("abort", stop);
+}
+}
+function __ae$scope() { return {children: new Set(), panic: null}; }
+function __ae$spawn(scope, run) {
+const children = scope.children;
+const parent = __ae_taskContext.getStore();
+if (parent?.aborted || children.size >= 32) {
+const reason = parent?.aborted ? "Task cancelled" : "Task limit exceeded";
+return {cancel: () => false, join: () => Promise.resolve(err(reason))};
+}
+const controller = new AbortController();
+const signal = controller.signal;
+let done = false;
+const cancel = () => {
+if (done || signal.aborted) return false;
+controller.abort();
+return true;
+};
+let panic;
+const handle = { cancel, async join() {
+const value = await result;
+if (panic) throw panic;
+return value;
+} };
+children.add(handle);
+parent?.addEventListener("abort", cancel, { once: true });
+const result = __ae_taskContext.run(signal, async () => {
+try {
+const value = await run();
+if (signal.aborted) return err("Task cancelled");
+if (!__ae_is_ok(value) && !__ae_is_err(value)) return ok(value === undefined ? true : value);
+return __ae_is_ok(value) || typeof value.error === "string"
+? value : err("A routine error must be a String");
+} catch (e) {
+if (e instanceof __ae$Panic) {
+panic = e;
+scope.panic ??= e;
+return;
+}
+if (signal.aborted) return err("Task cancelled");
+return e?.__aeBail === true ? e.v : err(__ae_errmsg(e));
+} finally {
+done = true;
+children.delete(handle);
+parent?.removeEventListener("abort", cancel);
+}
+});
+return handle;
+}
+async function __ae$drain(scope) {
+const active = Array.from(scope.children);
+for (const child of active) child.cancel();
+await Promise.allSettled(active.map(child => child.join()));
+if (scope.panic) throw scope.panic;
+}
+function __ae$channelWait(timeout, signal, register) {
+return new Promise(resolve => {
+const cancel = () => finish(err("Task cancelled"));
+const timer = setTimeout(() => finish(err("Channel timed out")), timeout);
+signal?.addEventListener("abort", cancel, {once:true});
+const cleanup = register(finish);
+function finish(value) {
+cleanup();
+clearTimeout(timer);
+signal?.removeEventListener("abort", cancel);
+resolve(value);
+}
+});
+}
+function __ae$channelError(timeout, signal) {
+if (signal?.aborted) return err("Task cancelled");
+if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647) {
+return err("Invalid channel timeout");
+}
+}
+const __ae$channels = new WeakMap();
+function __ae$channel(capacity) {
+const valid = Number.isSafeInteger(capacity) && capacity >= 0 && capacity <= 65536;
+const writers = new Set(), readers = new Set();
+const buffer = [];
+let head = 0, count = 0, closed = false, transfers = 0;
+function ready(value) {
+if (++transfers % 512 !== 0) return value;
+return new Promise(resolve => setTimeout(resolve, 0, value));
+}
+function put(value) {
+buffer[(head + count) % capacity] = value;
+count++;
+}
+function take() {
+const writer = writers.values().next().value;
+if (count > 0) {
+const value = buffer[head];
+buffer[head] = undefined;
+head = (head + 1) % capacity;
+count--;
+if (writer) {
+put(writer.value);
+writer.finish(ok(true));
+}
+return ready(ok(value));
+}
+if (writer) {
+writer.finish(ok(true));
+return ready(ok(writer.value));
+}
+}
+const channel = {
+send(value, timeout = 30000) {
+const signal = __ae_taskContext.getStore();
+const failure = __ae$channelError(timeout, signal);
+if (failure) return failure;
+if (!valid) return err("Invalid channel capacity");
+if (closed) return err("Channel closed");
+const reader = readers.values().next().value;
+if (reader) {
+reader.finish(ok(value));
+return ready(ok(true));
+}
+if (count < capacity) {
+put(value);
+return ready(ok(true));
+}
+return __ae$channelWait(timeout, signal, finish => {
+const writer = {value, finish};
+writers.add(writer);
+return () => writers.delete(writer);
+});
+},
+receive(timeout = 30000) {
+const signal = __ae_taskContext.getStore();
+const failure = __ae$channelError(timeout, signal);
+if (failure) return failure;
+if (!valid) return err("Invalid channel capacity");
+const value = take();
+if (value) return value;
+if (closed) return err("Channel closed");
+return __ae$channelWait(timeout, signal, finish => {
+const reader = {finish, closed: () => finish(err("Channel closed"))};
+readers.add(reader);
+return () => readers.delete(reader);
+});
+},
+close() {
+if (closed) return false;
+closed = true;
+for (const writer of writers) writer.finish(err("Channel closed"));
+for (const reader of readers) {
+readers.delete(reader);
+reader.closed();
+}
+return true;
+}
+};
+__ae$channels.set(channel, {valid, take, readers, closed: () => closed});
+return channel;
+}
+function __ae$select(input, timeout) {
+const signal = __ae_taskContext.getStore();
+const failure = __ae$channelError(timeout, signal);
+if (failure) return failure;
+if (!Array.isArray(input) || input.length === 0 || input.length > 32) {
+return err("Invalid channel list");
+}
+const channels = Array.from(new Set(input), value => __ae$channels.get(value));
+if (channels.some(channel => !channel)) return err("Invalid channel list");
+if (channels.some(channel => !channel.valid)) return err("Invalid channel capacity");
+for (const channel of channels) {
+const item = channel.take();
+if (item) return item;
+}
+const open = channels.filter(channel => !channel.closed());
+if (!open.length) return err("Channel closed");
+return __ae$channelWait(timeout, signal, finish => {
+let remaining = open.length;
+const reader = {finish, closed() {
+if (--remaining === 0) finish(err("Channel closed"));
+}};
+for (const channel of open) channel.readers.add(reader);
+return () => { for (const channel of open) channel.readers.delete(reader); };
+});
+}
 function __ae_db_plain(v) {
 if (v && typeof v === "object" && v._tag === "Some") return v.value;
 if (v === undefined || (v && typeof v === "object" && v._tag === "None")) return null;
@@ -1019,7 +1389,7 @@ if (!f.unique) continue;
 const v = __ae_db_plain(record[f.name]);
 if (v === null || v === undefined) continue;
 if (rows.some((r) => r && r.id !== skipId && __ae_eq(__ae_db_plain(r[f.name]), v))) {
-throw new Error(`${op} failed: UNIQUE constraint failed: ${name}.${f.name}`);
+throw Object.assign(new Error(`${op} failed: UNIQUE constraint failed: ${name}.${f.name}`), { __aeConflict: true });
 }
 }
 }
@@ -1121,9 +1491,10 @@ if (o.limit != null) rows = rows.slice(0, Math.max(0, Number(o.limit) || 0));
 return rows;
 },
 insert(name, record) {
+schema[name]?.validate?.(record);
 requireId("db.insert", name, record);
 if (table(name).some((row) => row && row.id === record.id)) {
-throw new Error(`db.insert failed: duplicate id '${record.id}' in table '${name}' (use db.upsert to replace)`);
+throw Object.assign(new Error(`db.insert failed: duplicate id '${record.id}' in table '${name}' (use db.upsert to replace)`), { __aeConflict: true });
 }
 checkUnique("db.insert", name, record, null);
 const next = cloneTables(tables);
@@ -1135,6 +1506,7 @@ recordWrite(name);
 return record;
 },
 upsert(name, record) {
+schema[name]?.validate?.(record);
 requireId("db.upsert", name, record);
 checkUnique("db.upsert", name, record, record.id);
 const next = cloneTables(tables);
@@ -1149,6 +1521,7 @@ recordWrite(name);
 return record;
 },
 update(name, id, record) {
+schema[name]?.validate?.(record);
 checkUnique("db.update", name, record, id);
 const next = cloneTables(tables);
 if (!next.has(name)) next.set(name, []);
@@ -1163,6 +1536,7 @@ recordWrite(name);
 return record;
 },
 patch(name, id, fields) {
+schema[name]?.validate?.(fields);
 const next = cloneTables(tables);
 const rows = next.get(name);
 if (!rows) return None;
@@ -1213,23 +1587,27 @@ for (const m of dirty) recordWrite(m);
 return removedIds.size;
 },
 transaction(fn) {
+const undoJobs = __aeVolatileQueue.snapshot();
 txStack.push(tables);
 txDirty.push(new Set());
 let result;
 try {
 result = fn();
 } catch (e) {
+undoJobs();
 tables = txStack.pop();
 txDirty.pop();
 if (e && e.__aeBail === true) return e.v;
 throw e;
 }
 if (__ae_db_is_thenable(result)) {
+undoJobs();
 tables = txStack.pop();
 txDirty.pop();
 throw new Error("db.transaction callback must be synchronous");
 }
 if (result && result._tag === "Err") {
+undoJobs();
 tables = txStack.pop();
 txDirty.pop();
 return result;
@@ -1240,6 +1618,7 @@ if (txStack.length === 0) {
 try {
 persist(tables);
 } catch (e) {
+undoJobs();
 tables = snapshot;
 throw e;
 }
@@ -1338,19 +1717,21 @@ for (const f of t.cols) {
 if (f.unique) {
 conn.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${q("uidx_" + t.name + "_" + f.name)} ON ${q(t.name)}(${q(f.name)})`);
 } else if (f.indexed) {
-conn.exec(`CREATE INDEX IF NOT EXISTS ${q("idx_" + t.name + "_" + f.name)} ON ${q(t.name)}(${q(f.name)})`);
+const name = f.name.toLowerCase() === "seq" ? "aether_seq_field_" + t.name : "idx_" + t.name + "_" + f.name;
+conn.exec(`CREATE INDEX IF NOT EXISTS ${q(name)} ON ${q(t.name)}(${q(f.name)})`);
 }
 }
 }
-function createTable(t) {
-const cols = t.cols.map((f) => {
-let def = `, ${q(f.name)} ${SQL_TYPE[f.kind]}`;
+function columnDef(f) {
+let def = `${q(f.name)} ${SQL_TYPE[f.kind]}`;
 if (f.ref) {
 const act = f.ref.onDelete === "cascade" ? "CASCADE" : f.ref.onDelete === "set_null" ? "SET NULL" : "RESTRICT";
 def += ` REFERENCES ${q(f.ref.model)}(id) ON DELETE ${act}`;
 }
 return def;
-}).join("");
+}
+function createTable(t) {
+const cols = t.cols.map((f) => ", " + columnDef(f)).join("");
 conn.exec(`CREATE TABLE IF NOT EXISTS ${q(t.name)} (id TEXT PRIMARY KEY, _seq INTEGER NOT NULL${cols})`);
 conn.exec(`CREATE INDEX IF NOT EXISTS ${q("idx_" + t.name + "_seq")} ON ${q(t.name)}(_seq)`);
 ensureIndexes(t);
@@ -1401,6 +1782,7 @@ for (const [name, def] of Object.entries(nextSchema || {})) {
 const fields = def.fields;
 schema[name] = {
 name,
+validate: def.validate,
 fields,
 cols: fields.filter((f) => f.name !== "id"),
 byName: new Map(fields.map((f) => [f.name, f])),
@@ -1409,18 +1791,22 @@ byName: new Map(fields.map((f) => [f.name, f])),
 stmtCache.clear();
 conn.exec("BEGIN IMMEDIATE");
 try {
+const existingTables = [];
 for (const t of Object.values(schema)) {
 const info = conn.prepare(`PRAGMA table_info(${q(t.name)})`).all();
-if (info.length === 0) {
-createTable(t);
-continue;
+if (info.length === 0) createTable(t);
+else existingTables.push([t, info]);
 }
+for (const [t, info] of existingTables) {
 const existing = new Map(info.map((c) => [String(c.name), String(c.type || "").toUpperCase()]));
 if (!existing.has("id") || !existing.has("_seq")) {
 throw new Error(`table '${t.name}' already exists but was not created by Aether`);
 }
-const rowCount = Number(conn.prepare(`SELECT COUNT(*) AS c FROM ${q(t.name)}`).get().c);
 const changed = t.cols.find((f) => existing.has(f.name) && existing.get(f.name) !== SQL_TYPE[f.kind]);
+const added = t.cols.filter((f) => !existing.has(f.name));
+const rowCount = changed || added.length
+? Number(conn.prepare(`SELECT COUNT(*) AS c FROM ${q(t.name)}`).get().c)
+: 0;
 if (changed) {
 if (rowCount > 0) {
 throw new Error(
@@ -1432,15 +1818,14 @@ conn.exec(`DROP TABLE ${q(t.name)}`);
 createTable(t);
 continue;
 }
-for (const f of t.cols) {
-if (existing.has(f.name)) continue;
+for (const f of added) {
 if (rowCount > 0 && !f.opt && !f.def) {
 throw new Error(
 `model '${t.name}' added required field '${f.name}' but table '${t.name}' has ${rowCount} existing row(s); ` +
 `give it a default ('${f.name}: Type = value') or make it Option<Type>`
 );
 }
-conn.exec(`ALTER TABLE ${q(t.name)} ADD COLUMN ${q(f.name)} ${SQL_TYPE[f.kind]}`);
+conn.exec(`ALTER TABLE ${q(t.name)} ADD COLUMN ${columnDef(f)}`);
 if (rowCount > 0 && f.def) {
 conn.prepare(`UPDATE ${q(t.name)} SET ${q(f.name)} = ? WHERE ${q(f.name)} IS NULL`).run(enc(f, f.def()));
 }
@@ -1570,8 +1955,18 @@ conn.exec(`ROLLBACK TO SAVEPOINT ae_${depth}`);
 conn.exec(`RELEASE SAVEPOINT ae_${depth}`);
 }
 }
+let jobStore;
 return {
 driver: "sqlite",
+__queueStore(create = true) {
+if (jobStore) return jobStore;
+if (!create && !tableExists("orkalio:jobs")) return null;
+const store = __ae_sqlite_queue(conn, prep, dbPath !== ":memory:");
+if (!txDepth) jobStore = store;
+return store;
+},
+__queueStorage: dbPath === ":memory:" ? "memory" : "sqlite",
+__resetQueue() { this.__queueStore(false)?.reset(); },
 __onChange(fn) {
 listeners.add(fn);
 return () => listeners.delete(fn);
@@ -1644,11 +2039,12 @@ return prep(`SELECT * FROM ${q(t.name)}${whereSql} ORDER BY _seq ASC${pageSql}`)
 },
 insert(name, record) {
 const t = tableOf(name);
+t.validate?.(record);
 if (!record || record.id === undefined || record.id === null) {
 throw new Error(`db.insert("${t.name}") requires a record with an 'id'`);
 }
 if (prep(`SELECT 1 AS x FROM ${q(t.name)} WHERE id = ?`).get(String(record.id))) {
-throw new Error(`db.insert failed: duplicate id '${record.id}' in table '${t.name}' (use db.upsert to replace)`);
+throw Object.assign(new Error(`db.insert failed: duplicate id '${record.id}' in table '${t.name}' (use db.upsert to replace)`), { __aeConflict: true });
 }
 insertRow(t, record, ++seq, "");
 recordWrite(t.name);
@@ -1656,6 +2052,7 @@ return record;
 },
 upsert(name, record) {
 const t = tableOf(name);
+t.validate?.(record);
 if (!record || record.id === undefined || record.id === null) {
 throw new Error(`db.upsert("${t.name}") requires a record with an 'id'`);
 }
@@ -1670,6 +2067,7 @@ return record;
 },
 update(name, id, record) {
 const t = tableOf(name);
+t.validate?.(record);
 if (t.cols.length === 0) return record;
 const sql = `UPDATE ${q(t.name)} SET ${t.cols.map((f) => `${q(f.name)} = ?`).join(", ")} WHERE id = ?`;
 const res = prep(sql).run(...t.cols.map((f) => enc(f, valueFor(f, record))), String(id));
@@ -1678,6 +2076,7 @@ return record;
 },
 patch(name, id, fields) {
 const t = tableOf(name);
+t.validate?.(fields);
 const keys = Object.keys(fields || {}).filter((k) => k !== "id");
 if (keys.length === 0) {
 const cur = prep(`SELECT * FROM ${q(t.name)} WHERE id = ?`).get(String(id));
@@ -2074,98 +2473,216 @@ const set = __aeWsRooms.get(String(channel || "default"));
 return set ? set.size : 0;
 },
 };
-const __aeQueueStore = [];
+function __ae_sqlite_queue(conn, prep, persistent) {
+conn.exec(`
+    CREATE TABLE IF NOT EXISTS "orkalio:jobs" (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE, topic TEXT NOT NULL, payload TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
+      owner TEXT, lease_until INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS "orkalio:runnable" ON "orkalio:jobs"(seq) WHERE status != 'dead';
+    CREATE TABLE IF NOT EXISTS "orkalio:queue_totals" (
+      id INTEGER PRIMARY KEY, completed INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT OR IGNORE INTO "orkalio:queue_totals"(id) VALUES(1);
+  `);
+const deadline = () => Date.now() + 30000;
+const changed = result => Number(result.changes) === 1;
+return {
+storage: persistent ? "sqlite" : "memory",
+reset() {
+conn.exec('DELETE FROM "orkalio:jobs"; UPDATE "orkalio:queue_totals" SET completed=0 WHERE id=1;');
+},
+insert(id, topic, payload, limit) {
+prep('INSERT INTO "orkalio:jobs"(id,topic,payload,max_attempts) VALUES(?,?,?,?)').run(id, topic, payload, limit);
+},
+retry(id) {
+return changed(prep(`UPDATE "orkalio:jobs" SET status='pending', attempts=0, owner=NULL, lease_until=0
+        WHERE id=? AND status='dead'`).run(id));
+},
+count(status, topic) {
+const sql = 'SELECT count(*) AS n FROM "orkalio:jobs" WHERE status=?';
+const row = topic ? prep(sql + ' AND topic=?').get(status, topic) : prep(sql).get(status);
+return Number(row.n);
+},
+stats() {
+const row = prep(`SELECT count(*) FILTER (WHERE status='pending') AS pending,
+        count(*) FILTER (WHERE status='running') AS running,
+        count(*) FILTER (WHERE status='dead') AS dead,
+        (SELECT completed FROM "orkalio:queue_totals" WHERE id=1) AS completed FROM "orkalio:jobs"`).get();
+return row;
+},
+*batch(workers) {
+const topics = Array.from(workers.keys());
+const end = prep(`SELECT MAX(seq) AS seq FROM "orkalio:jobs" WHERE status != 'dead'`).get().seq;
+if (!end) return;
+const next = prep(`SELECT seq,id,topic,payload FROM "orkalio:jobs"
+        WHERE status != 'dead' AND seq > ? AND seq <= ? AND lease_until <= ?
+        AND topic IN (${topics.map(() => "?").join(",")}) ORDER BY seq LIMIT 1`);
+let cursor = 0;
+while (cursor < end) {
+const now = Date.now();
+const row = next.get(cursor, end, now, ...topics);
+if (!row) break;
+cursor = row.seq;
+const owner = uid();
+const claim = prep(`UPDATE "orkalio:jobs" SET status='running', owner=?, lease_until=?
+          WHERE seq=? AND status != 'dead' AND lease_until <= ?`).run(owner, deadline(), cursor, now);
+if (changed(claim)) yield { ...row, owner };
+}
+},
+renew(job) {
+return changed(prep('UPDATE "orkalio:jobs" SET lease_until=? WHERE seq=? AND owner=?')
+.run(deadline(), job.seq, job.owner));
+},
+fail(job) {
+const row = prep(`UPDATE "orkalio:jobs" SET attempts=attempts+1,
+        status=CASE WHEN attempts+1 >= max_attempts THEN 'dead' ELSE 'running' END,
+        lease_until=? WHERE seq=? AND owner=? RETURNING status`).get(deadline(), job.seq, job.owner);
+if (!row) return "lost";
+return row.status === "dead" ? "dead" : "retry";
+},
+complete(job) {
+return db.transaction(() => {
+const removed = prep('DELETE FROM "orkalio:jobs" WHERE seq=? AND owner=?').run(job.seq, job.owner);
+if (!changed(removed)) return false;
+prep('UPDATE "orkalio:queue_totals" SET completed=completed+1 WHERE id=1').run();
+return true;
+});
+},
+};
+}
+function __ae_memory_queue() {
+let jobs = new Map();
+let completed = 0;
+let sequence = 0;
+return {
+storage: "memory",
+reset() { jobs.clear(); completed = sequence = 0; },
+snapshot() {
+const old = new Map(jobs);
+return () => { jobs = old; };
+},
+insert(id, topic, payload, limit) {
+jobs.set(id, { seq: ++sequence, id, topic, payload, limit, attempts: 0, status: "pending" });
+},
+retry(id) {
+const job = jobs.get(id);
+if (!job || job.status !== "dead") return false;
+jobs.set(id, { ...job, status: "pending", attempts: 0 });
+return true;
+},
+count(status, topic) {
+let n = 0;
+for (const j of jobs.values()) if (j.status === status && (!topic || topic === j.topic)) n++;
+return n;
+},
+stats() {
+return { pending: this.count("pending"), running: this.count("running"), dead: this.count("dead"), completed };
+},
+*batch(workers) {
+for (const job of Array.from(jobs.values())) {
+if (job.status !== "pending" || !workers.has(job.topic)) continue;
+job.status = "running";
+yield job;
+}
+},
+fail(job) {
+if (++job.attempts < job.limit) return "retry";
+job.status = "dead";
+return "dead";
+},
+complete(job) { jobs.delete(job.id); completed++; return true; },
+};
+}
 let __aeQueueWorkers = new Map();
 let __aeQueueRunning = false;
+const __aeVolatileQueue = db.__queueStore ? null : __ae_memory_queue();
+function __ae_queue_store() { return __aeVolatileQueue || db.__queueStore(); }
 function __ae_queue_register(workers) {
-__aeQueueWorkers = new Map();
-for (const w of workers || []) {
-__aeQueueWorkers.set(String(w.topic), w);
+__aeQueueWorkers = new Map(workers.map(w => [w.topic, w]));
+if (workers.length) __ae_queue_store();
 }
-}
-function __ae_queue_reset() { __aeQueueStore.length = 0; }
+function __ae_queue_reset() { __aeVolatileQueue ? __aeVolatileQueue.reset() : db.__resetQueue(); }
 function __ae_queue_stats() {
-let pending = 0, running = 0, completed = 0, dead = 0;
-for (const j of __aeQueueStore) {
-if (j.status === "pending") pending++;
-else if (j.status === "running") running++;
-else if (j.status === "completed") completed++;
-else if (j.status === "dead") dead++;
+const store = __aeVolatileQueue || db.__queueStore(false);
+const { pending, running, completed, dead } = store
+? store.stats() : { pending: 0, running: 0, completed: 0, dead: 0 };
+return {
+pending, running, completed, dead, total: pending + running + completed + dead,
+storage: store ? store.storage : db.__queueStorage, workers: Array.from(__aeQueueWorkers.keys()),
+};
 }
-return { pending, running, completed, dead, total: __aeQueueStore.length, workers: Array.from(__aeQueueWorkers.keys()) };
+async function __ae_run_job(store, job) {
+const worker = __aeQueueWorkers.get(job.topic);
+let owns = true;
+const timer = store.renew && setInterval(() => {
+try { owns = owns && store.renew(job); } catch (_) { owns = false; }
+}, 10000);
+try {
+while (owns) {
+let failed;
+try {
+const result = await worker.run(job.payload);
+failed = result && result._tag === "Err";
+} catch (_) {
+failed = true;
+}
+if (!owns) return false;
+if (!failed) return store.complete(job);
+const outcome = store.fail(job);
+if (outcome !== "retry") return outcome === "dead";
+}
+return false;
+} finally {
+if (timer) clearInterval(timer);
+}
 }
 const queue = {
 enqueue(topic, payload) {
-const t = String(topic || "default");
-const w = __aeQueueWorkers.get(t);
-const id = "job-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-__aeQueueStore.push({
-id,
-topic: t,
-payload: String(payload ?? ""),
-status: "pending",
-attempts: 0,
-max_retries: w && w.retries > 0 ? w.retries : 3,
-last_error: "",
-created_at: Date.now(),
-});
+const name = String(topic || "default");
+const worker = __aeQueueWorkers.get(name);
+const id = "job-" + uid();
+__ae_queue_store().insert(id, name, String(payload ?? ""), worker ? worker.retries : 3);
 return id;
 },
-pending(topic) {
-const t = String(topic || "");
-return __aeQueueStore.filter((j) => j.status === "pending" && (!t || j.topic === t)).length;
-},
-dead_letters(topic) {
-const t = String(topic || "");
-return __aeQueueStore.filter((j) => j.status === "dead" && (!t || j.topic === t)).length;
-},
+retry(id) { return __ae_queue_store().retry(String(id)); },
+pending(topic) { return __ae_queue_store().count("pending", topic); },
+dead_letters(topic) { return __ae_queue_store().count("dead", topic); },
 async drain() {
-if (__aeQueueRunning) return 0;
+if (__aeQueueRunning || !__aeQueueWorkers.size) return 0;
 __aeQueueRunning = true;
 let processed = 0;
 try {
-for (const job of __aeQueueStore) {
-if (job.status !== "pending") continue;
-const worker = __aeQueueWorkers.get(job.topic);
-if (!worker || typeof worker.run !== "function") continue;
-job.status = "running";
-while (job.attempts < job.max_retries) {
-job.attempts += 1;
-try {
-const res = await worker.run(job.payload);
-if (res && typeof res === "object" && res._tag === "Err") {
-job.last_error = String(res.error || "Worker returned Err");
-} else {
-job.status = "completed";
-processed += 1;
-break;
+const store = __ae_queue_store();
+for (const job of store.batch(__aeQueueWorkers)) {
+if (await __ae_run_job(store, job)) processed++;
 }
-} catch (e) {
-job.last_error = String(e && e.message ? e.message : e);
-}
-}
-if (job.status !== "completed") {
-job.status = "dead";
-processed += 1;
-}
-}
+return processed;
 } finally {
 __aeQueueRunning = false;
 }
-return processed;
 },
 };
 function Todo(input = {}) {
 const id = input.id;
 const title = input.title;
-if (!((len(title) >= 1))) { throw new Error("Model constraint failed on Todo.title"); }
 const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Media";
 const category = (input.category !== undefined && input.category !== null) ? input.category : "Sin categoría";
 const done = (input.done !== undefined && input.done !== null) ? input.done : false;
 const pinned = (input.pinned !== undefined && input.pinned !== null) ? input.pinned : false;
 const archived = (input.archived !== undefined && input.archived !== null) ? input.archived : false;
 const created_at = (input.created_at !== undefined && input.created_at !== null) ? input.created_at : 0;
-return { id, title, priority, category, done, pinned, archived, created_at };
+return __ae_validate_Todo({ id, title, priority, category, done, pinned, archived, created_at });
+}
+function __ae_validate_Todo(__aeRow) {
+if (Object.prototype.hasOwnProperty.call(__aeRow, "title")) {
+const title = __aeRow.title;
+if (!((len(title) >= 1))) throw Object.assign(new Error("Model constraint failed on Todo.title"), { __aeValidation: true });
+}
+return __aeRow;
 }
 function __ae_decode_Todo(v, p = "Todo") {
 const o = __ae_dec_object(v, p, "Todo");
@@ -2369,7 +2886,7 @@ else { throw new Error("Non-exhaustive match"); }
 },
 };
 const __aetherSchema = {
-"Todo": { fields: [
+"Todo": { validate: __ae_validate_Todo, fields: [
 { name: "id", kind: "text", opt: false },
 { name: "title", kind: "text", opt: false },
 { name: "priority", kind: "text", opt: false, def: () => ("Media") },
@@ -2381,7 +2898,7 @@ const __aetherSchema = {
 ] },
 };
 try {
-db.__init(__aetherSchema);
+await db.__init(__aetherSchema);
 } catch (e) {
 console.error("[aether] " + (e && e.message ? e.message : e));
 process.exit(1);
@@ -2394,11 +2911,115 @@ const __aetherRpc = {
 "Todos.set_pinned": { arity: 2, result: true, decode: (a) => [__ae_dec_string(a[0], "id"), __ae_dec_bool(a[1], "pinned")] },
 "Todos.set_archived": { arity: 2, result: true, decode: (a) => [__ae_dec_string(a[0], "id"), __ae_dec_bool(a[1], "archived")] },
 };
+const __aeRuntimeVersion = "aether-v1.5.0-dev.12";
+function __ae_routeParts(path) {
+const clean = String(path || "/").split(/[?#]/, 1)[0].replace(/\/+$/, "");
+return clean ? clean.slice(1).split("/") : [];
+}
+function __ae_routeTable(routes) {
+const byLength = new Map();
+let fallback = routes[0];
+for (const route of routes) {
+const parts = __ae_routeParts(route.path);
+if (!parts.length) fallback = route;
+if (!byLength.has(parts.length)) byLength.set(parts.length, []);
+byLength.get(parts.length).push({route, parts});
+}
+for (const group of byLength.values()) {
+group.sort((a, b) => {
+for (let i = 0; i < a.parts.length; i++) {
+const diff = Number(a.parts[i].startsWith(":")) - Number(b.parts[i].startsWith(":"));
+if (diff) return diff;
+}
+return 0;
+});
+}
+return {byLength, fallback};
+}
+function __ae_matchRoute(table, pathname, method = null) {
+const actual = __ae_routeParts(pathname).map(part => {
+try { return decodeURIComponent(part); } catch { return part; }
+});
+const allowedMethods = [];
+for (const {route, parts} of table.byLength.get(actual.length) || []) {
+if (!parts.every((part, i) => part.startsWith(":") ? actual[i] !== "" : part === actual[i])) continue;
+if (method !== null && route.method !== method) {
+if (!allowedMethods.includes(route.method)) allowedMethods.push(route.method);
+continue;
+}
+const params = Object.create(null);
+for (let i = 0; i < parts.length; i++) {
+if (parts[i].startsWith(":")) params[parts[i].slice(1)] = actual[i];
+}
+return {route, params, allowedMethods};
+}
+if (method !== null) return {route: null, params: {}, allowedMethods};
+return table.fallback ? {route: table.fallback, params: {}} : null;
+}
+function __ae_parseScalar(raw, kind, name) {
+if (raw == null) throw new Error(`missing required parameter '${name}'`);
+const s = String(raw);
+if (kind === "Int") {
+const n = Number(s);
+if (!/^-?\d+$/.test(s.trim()) || !Number.isSafeInteger(n)) {
+throw new Error(`parameter '${name}' must be a safe integer`);
+}
+return n;
+}
+if (kind === "Float") {
+const n = Number(s);
+if (!s.trim() || !Number.isFinite(n)) throw new Error(`parameter '${name}' must be a number`);
+return n;
+}
+if (kind === "Bool") {
+const l = s.trim().toLowerCase();
+if (l === "true" || l === "1") return true;
+if (l === "false" || l === "0") return false;
+throw new Error(`parameter '${name}' must be a boolean`);
+}
+return s;
+}
+function __ae_httpResponse(route, result) {
+if (route.returnsResult && result?._tag === "Err") {
+const error = String(result.error || "Request failed");
+const status = /not found|no encontrad/i.test(error) ? 404
+: /unauthorized|no autorizado/i.test(error) ? 401
+: /forbidden|denegado/i.test(error) ? 403 : 400;
+return {status, payload: {error}};
+}
+if (route.returnsOption && result?._tag === "None") {
+return {status: 404, payload: {error: "Not found"}};
+}
+const wrapped = (route.returnsResult && result?._tag === "Ok")
+|| (route.returnsOption && result?._tag === "Some");
+return {status: 200, payload: (wrapped ? result.value : result) ?? null};
+}
+function __ae_rpcArguments(meta, body) {
+if (!body || typeof body !== "object" || Array.isArray(body)) {
+throw new Error('body must be a JSON object like { "args": [...] }');
+}
+const args = body.args === undefined ? [] : body.args;
+if (!Array.isArray(args)) throw new Error("'args' must be an array");
+if (!meta) throw new Error("Unknown RPC method");
+if (args.length !== meta.arity) throw new Error(`expected ${meta.arity} argument(s), got ${args.length}`);
+return meta.decode(args);
+}
+function __ae_dataFailure(error) {
+if (error?.__aeValidation) return {status: 400, message: error.message};
+if (error?.__aeConflict || error?.code === "23505" ||
+error?.code === "SQLITE_CONSTRAINT_UNIQUE" || error?.code === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
+error?.errcode === 2067 || error?.errcode === 1555 ||
+/^UNIQUE constraint failed:/.test(error?.message || "")) {
+return {status: 409, message: "A record with this unique value already exists"};
+}
+return null;
+}
 const __aetherHttpRoutes = [
 ];
+const __ae_httpTable = __ae_routeTable(__aetherHttpRoutes);
 const __aetherPolicy = {
 };
-const __aetherOpenApiJson = "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"Mis tareas — Aether Todo\",\"version\":\"1.0.0\",\"description\":\"Auto-generated by Aether Compiler v0.8.0\"},\"paths\":{\"/_aether/rpc/Todos/create\":{\"post\":{\"operationId\":\"rpc.Todos.create\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.create(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/edit\":{\"post\":{\"operationId\":\"rpc.Todos.edit\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.edit(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/list\":{\"post\":{\"operationId\":\"rpc.Todos.list\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.list()\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"net\"]}},\"/_aether/rpc/Todos/set_archived\":{\"post\":{\"operationId\":\"rpc.Todos.set_archived\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_archived(id: String, archived: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_done\":{\"post\":{\"operationId\":\"rpc.Todos.set_done\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_done(id: String, done: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_pinned\":{\"post\":{\"operationId\":\"rpc.Todos.set_pinned\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_pinned(id: String, pinned: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}}},\"components\":{\"securitySchemes\":{\"BearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"Aether-HMAC\"}},\"schemas\":{\"Todo\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"priority\":{\"type\":\"string\"},\"category\":{\"type\":\"string\"},\"done\":{\"type\":\"boolean\"},\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"created_at\":{\"type\":\"integer\"}},\"required\":[\"id\",\"title\"]},\"TodoSummary\":{\"type\":\"object\",\"properties\":{\"pending\":{\"type\":\"integer\"},\"completed\":{\"type\":\"integer\"},\"total\":{\"type\":\"integer\"}},\"required\":[\"pending\",\"completed\",\"total\"]},\"ErrorResponse\":{\"type\":\"object\",\"properties\":{\"error\":{\"type\":\"string\"}},\"required\":[\"error\"]}}}}";
+const __aetherOpenApiJson = "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"Mis tareas — Aether Todo\",\"version\":\"1.0.0\",\"description\":\"Generated by Aether v1.5.0-dev.12\"},\"paths\":{\"/_aether/rpc/Todos/create\":{\"post\":{\"operationId\":\"rpc.Todos.create\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.create(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/edit\":{\"post\":{\"operationId\":\"rpc.Todos.edit\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.edit(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/list\":{\"post\":{\"operationId\":\"rpc.Todos.list\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.list()\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"net\"]}},\"/_aether/rpc/Todos/set_archived\":{\"post\":{\"operationId\":\"rpc.Todos.set_archived\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_archived(id: String, archived: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_done\":{\"post\":{\"operationId\":\"rpc.Todos.set_done\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_done(id: String, done: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_pinned\":{\"post\":{\"operationId\":\"rpc.Todos.set_pinned\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_pinned(id: String, pinned: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}}},\"components\":{\"securitySchemes\":{\"BearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"Aether-HMAC\"}},\"schemas\":{\"Todo\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\",\"minLength\":1},\"priority\":{\"type\":\"string\"},\"category\":{\"type\":\"string\"},\"done\":{\"type\":\"boolean\"},\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"created_at\":{\"type\":\"integer\"}},\"required\":[\"id\",\"title\"]},\"TodoSummary\":{\"type\":\"object\",\"properties\":{\"pending\":{\"type\":\"integer\"},\"completed\":{\"type\":\"integer\"},\"total\":{\"type\":\"integer\"}},\"required\":[\"pending\",\"completed\",\"total\"]},\"ErrorResponse\":{\"type\":\"object\",\"properties\":{\"error\":{\"type\":\"string\"}},\"required\":[\"error\"]}}}}";
 const __aetherJobs = [
 ];
 const __aetherWorkers = [
@@ -2406,9 +3027,25 @@ const __aetherWorkers = [
 __ae_queue_register(__aetherWorkers);
 const __aetherServices = { Todos };
 const __aetherAuthMeta = {};
+const __aeCompilerName = "Aether";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "../web");
 const PORT = process.env.PORT !== undefined && process.env.PORT !== "" ? Number(process.env.PORT) : 3000;
+const __aeHost = process.env.ORKALIO_HOST || undefined;
+const __aeOrigins = process.env.ORKALIO_ORIGINS === undefined ? null : new Set(
+process.env.ORKALIO_ORIGINS.split(",").map(value => {
+const text = value.trim();
+let url;
+try { url = new URL(text); } catch {}
+if (!url || !["https:", "http:"].includes(url.protocol) || url.origin !== text) {
+throw new Error("ORKALIO_ORIGINS expects a comma-separated list of exact HTTP(S) origins");
+}
+return text;
+})
+);
+function __aeOriginAllowed(origin) {
+return !__aeOrigins || origin == null || __aeOrigins.has(origin);
+}
 const MIME = {
 ".html": "text/html; charset=utf-8",
 ".js": "application/javascript; charset=utf-8",
@@ -2471,7 +3108,7 @@ const xs = __aeMetrics.latencies.slice().sort((a, b) => a - b);
 const avg = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
 const p95 = xs.length ? xs[Math.min(xs.length - 1, Math.floor(xs.length * 0.95))] : 0;
 return {
-runtime: "aether-v1.1",
+runtime: __aeRuntimeVersion,
 uptime_seconds: Number(((Date.now() - __aeMetrics.startedAt) / 1000).toFixed(2)),
 http_requests_total: __aeMetrics.httpRequests,
 http_errors_total: __aeMetrics.httpErrors,
@@ -2631,7 +3268,7 @@ const __AETHER_DOCS_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Aether API Explorer</title>
+<title>${__aeCompilerName} API Explorer</title>
 <style>
   :root{--bg:#0b0f19;--surface:#131a2a;--border:#23304d;--text:#eef2ff;--muted:#94a3b8;--accent:#6366f1;--ok:#10b981;--warn:#f59e0b;--err:#f43f5e}
   *{box-sizing:border-box} body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
@@ -2657,7 +3294,7 @@ const __AETHER_DOCS_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <div class="title"><span>✦</span><span id="api-title">Aether API Explorer</span><span class="pill">OpenAPI 3.1</span></div>
+  <div class="title"><span>✦</span><span id="api-title">${__aeCompilerName} API Explorer</span><span class="pill">OpenAPI 3.1</span></div>
   <div class="bar">
     <input id="bearer" placeholder="Bearer token (optional)" size="28" />
     <a class="btn" href="/_aether/openapi.json" target="_blank">openapi.json</a>
@@ -2667,7 +3304,7 @@ const __AETHER_DOCS_HTML = `<!DOCTYPE html>
 <script>
 (async () => {
   const spec = await (await fetch("/_aether/openapi.json")).json();
-  document.getElementById("api-title").textContent = (spec.info && spec.info.title) || "Aether API Explorer";
+  document.getElementById("api-title").textContent = (spec.info && spec.info.title) || "${__aeCompilerName} API Explorer";
   const root = document.getElementById("ops");
   root.innerHTML = "";
   const entries = Object.entries(spec.paths || {});
@@ -2723,55 +3360,6 @@ const __AETHER_DOCS_HTML = `<!DOCTYPE html>
 </script>
 </body>
 </html>`;
-function __ae_parseScalar(raw, kind, name) {
-if (raw === null || raw === undefined) {
-throw new Error(`missing required parameter '${name}'`);
-}
-const s = String(raw);
-if (kind === "String" || kind === "Id") return s;
-if (kind === "Int") {
-if (!/^-?\d+$/.test(s.trim())) throw new Error(`parameter '${name}' must be an integer`);
-return Number(s.trim());
-}
-if (kind === "Float") {
-const n = Number(s.trim());
-if (!s.trim() || !Number.isFinite(n)) throw new Error(`parameter '${name}' must be a number`);
-return n;
-}
-if (kind === "Bool") {
-const l = s.trim().toLowerCase();
-if (l === "true" || l === "1") return true;
-if (l === "false" || l === "0") return false;
-throw new Error(`parameter '${name}' must be a boolean`);
-}
-return s;
-}
-function __ae_matchHttpRoute(method, pathname) {
-const clean = (p) => String(p || "/").replace(/\/+$/, "") || "/";
-const actual = clean(pathname);
-const actualSegs = actual === "/" ? [] : actual.slice(1).split("/");
-const allowedMethods = [];
-for (const r of __aetherHttpRoutes) {
-const pat = clean(r.path);
-const patSegs = pat === "/" ? [] : pat.slice(1).split("/");
-if (patSegs.length !== actualSegs.length) continue;
-const params = {};
-let ok = true;
-for (let i = 0; i < patSegs.length; i++) {
-if (patSegs[i].startsWith(":")) {
-try { params[patSegs[i].slice(1)] = decodeURIComponent(actualSegs[i]); }
-catch (_) { params[patSegs[i].slice(1)] = actualSegs[i]; }
-} else if (patSegs[i] !== actualSegs[i]) {
-ok = false;
-break;
-}
-}
-if (!ok) continue;
-if (r.method === method) return { route: r, params, allowedMethods };
-if (!allowedMethods.includes(r.method)) allowedMethods.push(r.method);
-}
-return { route: null, params: {}, allowedMethods };
-}
 function __ae_cronFieldMatches(field, val, isDow) {
 for (const part of String(field).split(",")) {
 const [base, stepStr] = part.split("/");
@@ -2811,6 +3399,10 @@ __ae_cronFieldMatches(parts[4], date.getDay(), true)
 }
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB RPC body limit
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MiB binary upload limit
+const UPLOAD_ACCESS = process.env.ORKALIO_UPLOAD_ACCESS ?? "public";
+if (UPLOAD_ACCESS !== "public" && UPLOAD_ACCESS !== "private") {
+throw new Error("ORKALIO_UPLOAD_ACCESS must be public or private");
+}
 const UPLOADS_DIR = process.env.AETHER_UPLOADS_DIR
 ? path.resolve(process.env.AETHER_UPLOADS_DIR)
 : process.env.AETHER_DB_MEMORY === "1"
@@ -2829,8 +3421,8 @@ if (size > maxBytes) {
 aborted = true;
 const err = new Error("Payload too large");
 err.statusCode = 413;
+chunks.length = 0;
 reject(err);
-if (typeof req.destroy === "function") req.destroy();
 return;
 }
 chunks.push(buf);
@@ -2866,14 +3458,27 @@ pos = nextBoundary;
 }
 return null;
 }
-function __aeSaveUploadedFile(filename, dataBuf, contentType) {
-__aeNodeFs.mkdirSync(UPLOADS_DIR, { recursive: true });
+function __aeUploadDirectory(req, res) {
+if (UPLOAD_ACCESS === "public") return UPLOADS_DIR;
+res.setHeader("Cache-Control", "private, no-store");
+res.setHeader("Vary", "Authorization");
+const user = extractBearerUser(req);
+if (!user || !user.id) {
+sendJson(res, 401, { error: "Sign in to access files" });
+return null;
+}
+const owner = crypto.createHash("sha256").update(user.id).digest("hex");
+return path.join(UPLOADS_DIR, ".private", owner);
+}
+function __aeSaveUploadedFile(directory, filename, dataBuf, contentType) {
+__aeNodeFs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 const rawName = path.basename(String(filename || "upload.bin"));
-const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 80) || "upload.bin";
-const hash = crypto.createHash("sha256").update(dataBuf).digest("hex").slice(0, 16);
+const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, "_").slice(0, 80) || "upload.bin";
+const hash = UPLOAD_ACCESS === "private" ? crypto.randomBytes(16).toString("hex")
+: crypto.createHash("sha256").update(dataBuf).digest("hex").slice(0, 16);
 const key = `${hash}-${safeName}`;
-const fullPath = path.join(UPLOADS_DIR, key);
-__aeNodeFs.writeFileSync(fullPath, dataBuf);
+const fullPath = path.join(directory, key);
+__aeNodeFs.writeFileSync(fullPath, dataBuf, { mode: 0o600 });
 const ext = path.extname(safeName).toLowerCase();
 const mime = contentType && contentType !== "application/octet-stream"
 ? contentType
@@ -2894,7 +3499,6 @@ aborted = true;
 const err = new Error("Payload too large");
 err.statusCode = 413;
 reject(err);
-req.destroy();
 return;
 }
 chunks.push(buf);
@@ -2912,7 +3516,7 @@ return token ? __aeVerifyToken(token) : null;
 const __aeCloudSync = (() => {
 const rawUrl = String(process.env.AETHER_DB_URL || process.env.TURSO_DATABASE_URL || "").trim();
 const token = String(process.env.AETHER_DB_TOKEN || process.env.TURSO_AUTH_TOKEN || "").trim();
-if (!rawUrl || process.env.AETHER_DB_MEMORY === "1") {
+if (db.driver === "postgres" || !rawUrl || process.env.AETHER_DB_MEMORY === "1") {
 return { enabled: false, mode: "local", pushed: 0, errors: 0, hydrate: async () => {}, enqueue() {}, flush: async () => {} };
 }
 const httpBase = rawUrl.replace(/^libsql:\/\//i, "https://").replace(/\/+$/, "");
@@ -3038,10 +3642,11 @@ const __aeHandleHttp = async (req, res) => {
 if (__aeCloudSync.ready) { try { await __aeCloudSync.ready; } catch (_) {} }
 const __reqStart = Date.now();
 const __reqHrStart = typeof performance !== "undefined" ? performance.now() : __reqStart;
-const __reqId = String(req.headers["x-request-id"] || "").trim()
-|| ("ae-" + __reqStart.toString(36) + "-" + Math.random().toString(36).slice(2, 8));
+const incomingId = String(req.headers["x-request-id"] || "").trim();
+const __reqId = /^[A-Za-z0-9_.:-]{1,128}$/.test(incomingId) ? incomingId : ("ae-" + __reqStart.toString(36) + "-" + Math.random().toString(36).slice(2, 8));
 res.__aeAcceptGzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
-const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+const url = new URL(req.url || "/", "http://localhost");
+if (url.pathname.startsWith("/_orkalio/")) url.pathname = "/_aether/" + url.pathname.slice(10);
 const __origWriteHead = res.writeHead.bind(res);
 let __metricRecorded = false;
 res.writeHead = (code, hdrs) => {
@@ -3051,6 +3656,12 @@ __metricRecorded = true;
 __aeRecordMetric(req.method || "GET", url.pathname, Number(code) || 200, dur);
 }
 const merged = Object.assign({}, hdrs || {});
+if (__aeOrigins) {
+const origin = req.headers.origin;
+delete merged["Access-Control-Allow-Origin"];
+if (__aeOrigins.has(origin)) merged["Access-Control-Allow-Origin"] = origin;
+merged["Vary"] = merged["Vary"] ? merged["Vary"] + ", Origin" : "Origin";
+}
 if (!merged["X-Request-Id"]) merged["X-Request-Id"] = __reqId;
 if (!merged["Server-Timing"]) merged["Server-Timing"] = `app;dur=${dur.toFixed(2)}`;
 return __origWriteHead(code, merged);
@@ -3069,6 +3680,10 @@ ip: ctx.ip,
 }));
 });
 }
+if (!__aeOriginAllowed(req.headers.origin)) {
+sendJson(res, 403, {error: "Origin not allowed"});
+return;
+}
 if (req.method === "OPTIONS") {
 res.writeHead(204, {
 "Access-Control-Allow-Origin": "*",
@@ -3086,7 +3701,7 @@ if (url.pathname === "/_aether/health") {
 const wsStats = __aeWsStats(null);
 sendJson(res, 200, {
 ok: true,
-runtime: "aether-v1.3",
+runtime: __aeRuntimeVersion,
 db_driver: db.driver,
 cloud_sync: __aeCloudSync.mode,
 cloud_sync_pushed: __aeCloudSync.pushed,
@@ -3108,7 +3723,7 @@ upload: "/_aether/upload",
 return;
 }
 if (url.pathname === "/_aether/queues" && req.method === "GET") {
-sendJson(res, 200, __ae_queue_stats(), { "Cache-Control": "no-store" });
+sendJson(res, 200, await __ae_queue_stats(), { "Cache-Control": "no-store" });
 return;
 }
 if (url.pathname === "/_aether/mailbox" && req.method === "GET") {
@@ -3133,20 +3748,27 @@ res.end(text);
 return;
 }
 if (url.pathname === "/_aether/upload" && req.method === "POST") {
+const directory = __aeUploadDirectory(req, res);
+if (!directory) return;
 try {
 const ct = String(req.headers["content-type"] || "application/octet-stream");
-const rawBuf = await readBodyBuffer(req, MAX_UPLOAD_BYTES);
+const multipart = ct.toLowerCase().includes("multipart/form-data");
+const rawBuf = await readBodyBuffer(req, MAX_UPLOAD_BYTES + (multipart ? 16 * 1024 : 0));
 if (rawBuf.length === 0) {
 sendJson(res, 400, { error: "Empty upload payload" });
 return;
 }
-if (ct.toLowerCase().includes("multipart/form-data")) {
+if (multipart) {
 const part = __aeParseMultipartFile(rawBuf, ct);
 if (!part || !part.data || part.data.length === 0) {
 sendJson(res, 400, { error: "Multipart upload missing file part" });
 return;
 }
-sendJson(res, 201, __aeSaveUploadedFile(part.filename, part.data, part.contentType));
+if (part.data.length > MAX_UPLOAD_BYTES) {
+sendJson(res, 413, { error: "Uploaded file exceeds 5 MiB limit" });
+return;
+}
+sendJson(res, 201, __aeSaveUploadedFile(directory, part.filename, part.data, part.contentType));
 return;
 }
 if (ct.toLowerCase().includes("application/json")) {
@@ -3161,32 +3783,45 @@ if (dataBuf.length > MAX_UPLOAD_BYTES) {
 sendJson(res, 413, { error: "Uploaded file exceeds 5 MiB limit" });
 return;
 }
-sendJson(res, 201, __aeSaveUploadedFile(parsed.filename || "upload.bin", dataBuf, parsed.content_type || "application/octet-stream"));
+sendJson(res, 201, __aeSaveUploadedFile(directory, parsed.filename || "upload.bin", dataBuf, parsed.content_type || "application/octet-stream"));
 return;
 }
 const headerName = String(req.headers["x-filename"] || url.searchParams.get("filename") || "upload.bin");
-sendJson(res, 201, __aeSaveUploadedFile(headerName, rawBuf, ct.split(";")[0].trim()));
+sendJson(res, 201, __aeSaveUploadedFile(directory, headerName, rawBuf, ct.split(";")[0].trim()));
 } catch (e) {
 if (e && e.statusCode === 413) {
 sendJson(res, 413, { error: "Uploaded file exceeds 5 MiB limit" });
 return;
 }
-sendJson(res, 400, { error: String(e && e.message ? e.message : "Upload failed") });
+sendJson(res, 400, { error: "Upload failed" });
 }
 return;
 }
 if (url.pathname.startsWith("/_aether/files/") && req.method === "GET") {
-const rawKey = decodeURIComponent(url.pathname.slice("/_aether/files/".length));
-if (!rawKey || rawKey.includes("/") || rawKey.includes("\\") || rawKey.includes("..")) {
+const directory = __aeUploadDirectory(req, res);
+if (!directory) return;
+const rawKey = url.pathname.slice("/_aether/files/".length);
+if (!/^(?:[a-f0-9]{16}|[a-f0-9]{32})-[a-zA-Z0-9._-]{1,80}$/.test(rawKey) || rawKey.includes("..")) {
 sendJson(res, 400, { error: "Invalid file key" });
 return;
 }
-const target = path.join(UPLOADS_DIR, rawKey);
+const target = path.join(directory, rawKey);
 if (!__aeNodeFs.existsSync(target) || __aeNodeFs.statSync(target).isDirectory()) {
 sendJson(res, 404, { error: "File not found" });
 return;
 }
 const buf = __aeNodeFs.readFileSync(target);
+if (UPLOAD_ACCESS === "private") {
+res.writeHead(200, {
+"Content-Type": "application/octet-stream",
+"Content-Disposition": 'attachment; filename="' + rawKey.slice(rawKey.indexOf("-") + 1) + '"',
+"Content-Length": String(buf.length),
+"X-Content-Type-Options": "nosniff",
+"Access-Control-Allow-Origin": "*"
+});
+res.end(buf);
+return;
+}
 const etag = `W/"f-${rawKey.slice(0, 16)}-${buf.length}"`;
 if (req.headers["if-none-match"] === etag) {
 res.writeHead(304, { ETag: etag, "Access-Control-Allow-Origin": "*" });
@@ -3346,19 +3981,7 @@ return;
 const rpcMeta = Object.prototype.hasOwnProperty.call(__aetherRpc, rpcKey) ? __aetherRpc[rpcKey] : null;
 let args;
 try {
-if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-throw new Error("body must be a JSON object like { \"args\": [...] }");
-}
-const rawArgs = parsed.args === undefined ? [] : parsed.args;
-if (!Array.isArray(rawArgs)) throw new Error("'args' must be an array");
-if (rpcMeta) {
-if (rawArgs.length !== rpcMeta.arity) {
-throw new Error(`expected ${rpcMeta.arity} argument(s), got ${rawArgs.length}`);
-}
-args = rpcMeta.decode(rawArgs);
-} else {
-args = rawArgs;
-}
+args = __ae_rpcArguments(rpcMeta, parsed);
 } catch (e) {
 const msg = `Invalid RPC arguments for ${rpcKey}: ${e && e.message ? e.message : e}`;
 if (rpcMeta && rpcMeta.result) {
@@ -3387,13 +4010,18 @@ if (e && (e.statusCode === 401 || e.statusCode === 403)) {
 sendJson(res, e.statusCode, { error: e.message || "Unauthorized" });
 return;
 }
+const failure = __ae_dataFailure(e);
+if (failure) {
+sendJson(res, failure.status, { error: failure.message });
+return;
+}
 console.error("[aether] RPC error:", e);
 sendJson(res, 500, { error: "Internal RPC error" });
 }
 return;
 }
 if (__aetherHttpRoutes.length > 0) {
-const matched = __ae_matchHttpRoute(req.method || "GET", url.pathname);
+const matched = __ae_matchRoute(__ae_httpTable, url.pathname, req.method || "GET");
 if (matched.route) {
 const r = matched.route;
 const reqUser = extractBearerUser(req);
@@ -3456,30 +4084,7 @@ const genBefore = __aeDbWriteGen;
 __aeMetrics.restCalls += 1;
 const svc = __aetherServices[r.service];
 const result = await __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[r.fnName](...args));
-let outStatus = 200;
-let outPayload;
-if (r.returnsResult && result && typeof result === "object" && (result._tag === "Ok" || result._tag === "Err")) {
-if (result._tag === "Ok") {
-outStatus = 200;
-outPayload = result.value === undefined ? null : result.value;
-} else {
-const emsg = String(result.error || "Request failed");
-outStatus = /not found|no encontrad/i.test(emsg)
-? 404
-: /unauthorized|no autorizado/i.test(emsg)
-? 401
-: /forbidden|denegado/i.test(emsg)
-? 403
-: 400;
-outPayload = { error: emsg };
-}
-} else if (r.returnsOption && result && typeof result === "object" && (result._tag === "Some" || result._tag === "None")) {
-if (result._tag === "Some") { outStatus = 200; outPayload = result.value; }
-else { outStatus = 404; outPayload = { error: "Not found" }; }
-} else {
-outStatus = 200;
-outPayload = result === undefined ? null : result;
-}
+const {status: outStatus, payload: outPayload} = __ae_httpResponse(r, result);
 if (cacheKey && outStatus === 200) {
 __aeMetrics.cacheMisses += 1;
 __ae_cacheSet(cacheKey, outStatus, outPayload, r.cacheTtl, genBefore);
@@ -3495,6 +4100,11 @@ if (e && (e.statusCode === 401 || e.statusCode === 403)) {
 sendJson(res, e.statusCode, { error: e.message || "Unauthorized" });
 return;
 }
+const failure = __ae_dataFailure(e);
+if (failure) {
+sendJson(res, failure.status, { error: failure.message });
+return;
+}
 console.error("[aether] HTTP route error:", e);
 sendJson(res, 500, { error: "Internal server error" });
 }
@@ -3508,6 +4118,13 @@ res,
 );
 return;
 }
+}
+if (req.method !== "GET" && req.method !== "HEAD") {
+sendJson(res, 404, {
+error: `No route for ${req.method} ${url.pathname}`,
+routes: __aetherHttpRoutes.map((r) => `${r.method} ${r.path}`),
+});
+return;
 }
 let relPath = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
 let filePath = path.resolve(WEB_DIR, relPath);
@@ -3569,8 +4186,9 @@ hdr[0] = 0x81; hdr[1] = 127; hdr.writeBigUInt64BE(BigInt(len), 2);
 return Buffer.concat([hdr, payload]);
 }
 function __aeNodeWsUpgrade(req, socket) {
-const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-if (url.pathname !== "/_aether/ws") {
+const url = new URL(req.url || "/", "http://localhost");
+if (url.pathname.startsWith("/_orkalio/")) url.pathname = "/_aether/" + url.pathname.slice(10);
+if (url.pathname !== "/_aether/ws" || !__aeOriginAllowed(req.headers.origin)) {
 socket.destroy();
 return;
 }
@@ -3649,8 +4267,13 @@ const __useBunNative = typeof Bun !== "undefined" && typeof Bun.serve === "funct
 if (__useBunNative) {
 const __bunSrv = Bun.serve({
 port: PORT,
+...(__aeHost ? {hostname: __aeHost} : {}),
 fetch(webReq, bunServer) {
+if (!__aeOriginAllowed(webReq.headers.get("origin"))) {
+return Response.json({error: "Origin not allowed"}, {status: 403, headers: {Vary: "Origin"}});
+}
 const u = new URL(webReq.url);
+if (u.pathname.startsWith("/_orkalio/")) u.pathname = "/_aether/" + u.pathname.slice(10);
 if (u.pathname === "/_aether/ws") {
 const ch = u.searchParams.get("channel") || "default";
 if (bunServer.upgrade(webReq, { data: { channel: ch } })) return;
@@ -3713,7 +4336,7 @@ resolve(new Response(status === 204 || status === 304 ? null : Buffer.concat(chu
 Promise.resolve(__aeHandleHttp(req, res)).catch((e) => {
 if (!resolved) {
 resolved = true;
-resolve(new Response(JSON.stringify({ error: String(e && e.message ? e.message : e) }), { status: 500, headers: { "Content-Type": "application/json" } }));
+resolve(new Response(JSON.stringify({ error: "Internal server error" }), { status: 500, headers: { "Content-Type": "application/json" } }));
 }
 });
 queueMicrotask(() => {
@@ -3752,10 +4375,15 @@ server = {
 address() { return { port: __bunSrv.port }; },
 close(cb) { try { __bunSrv.stop(true); } catch (_) {} if (cb) cb(); },
 closeAllConnections() {},
-listen(_p, cb) { if (cb) cb(); },
+listen(_p, _host, cb) { if (cb) cb(); },
 };
 } else {
-server = __aeNodeHttp.createServer(__aeHandleHttp);
+server = __aeNodeHttp.createServer((req, res) => {
+__aeHandleHttp(req, res).catch(() => {
+if (!res.headersSent) sendJson(res, 500, {error: "Internal server error"});
+else res.end();
+});
+});
 server.on("upgrade", __aeNodeWsUpgrade);
 }
 if (__aeDevHook && typeof __aeDevHook.attachServer === "function") {
@@ -3763,7 +4391,13 @@ __aeDevHook.attachServer(server, db);
 }
 const __aeJobTimers = [];
 if (process.env.AETHER_DISABLE_JOBS !== "1" && __aetherWorkers.length > 0) {
-const qt = setInterval(() => { queue.drain().catch(() => {}); }, 250);
+let reportedQueueFailure = false;
+const qt = setInterval(() => {
+queue.drain().then(() => { reportedQueueFailure = false; }, () => {
+if (!reportedQueueFailure) console.error("Queue storage unavailable. Retrying on next poll.");
+reportedQueueFailure = true;
+});
+}, 250);
 qt.unref();
 __aeJobTimers.push(qt);
 }
@@ -3812,7 +4446,7 @@ try { server.close(() => { try { if (db && typeof db.close === "function") db.cl
 process.on("SIGTERM", __aeShutdown);
 process.on("SIGINT", __aeShutdown);
 Promise.resolve(__aeCloudSync.hydrate()).finally(() => {
-server.listen(PORT, () => {
+server.listen(PORT, __aeHost, () => {
 const addr = server.address();
 const boundPort = addr && typeof addr === "object" ? addr.port : PORT;
 console.log(`[aether] Full-stack server running at http://localhost:${boundPort} (db=${db.driver}, sync=${__aeCloudSync.mode})`);

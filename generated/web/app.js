@@ -10,9 +10,10 @@ function __ae_is_ok(v) { return Boolean(v && v._tag === "Ok"); }
 function __ae_is_err(v) { return Boolean(v && v._tag === "Err"); }
 function __ae_is_some(v) { return Boolean(v && v._tag === "Some"); }
 function __ae_is_none(v) { return Boolean(v && v._tag === "None"); }
+class __ae$Panic extends Error {}
 function __ae_unwrap(v) {
 if (v && (v._tag === "Ok" || v._tag === "Some")) return v.value;
-throw new Error("Aether unwrap failed: " + JSON.stringify(v));
+throw new __ae$Panic("unwrap failed: the value is " + __ae_show(v, true));
 }
 function __ae_unwrap_or(v, fallback) {
 if (v && (v._tag === "Ok" || v._tag === "Some")) return v.value;
@@ -78,7 +79,42 @@ for (let i = 0; i < 16; i++) out += Math.floor(Math.random() * 16).toString(16);
 return out;
 }
 function now() { return Date.now(); }
-function print(...args) { console.log(...args); }
+function __ae_show(v, nested) {
+if (typeof v === "string") return nested ? JSON.stringify(v) : v;
+if (v === null || v === undefined) return "none";
+if (typeof v === "function") return "<fn>";
+if (typeof v !== "object") return String(v);
+if (Array.isArray(v)) return "[" + v.map((x) => __ae_show(x, true)).join(", ") + "]";
+const proto = Object.getPrototypeOf(v);
+if (proto !== Object.prototype && proto !== null) return null;
+if (typeof v._tag === "string") {
+if (v._tag === "None") return "none";
+if (v._tag === "Ok") return "ok(" + __ae_show(v.value, true) + ")";
+if (v._tag === "Err") return "err(" + __ae_show(v.error, true) + ")";
+if (v._tag === "Some") return "some(" + __ae_show(v.value, true) + ")";
+return "value" in v ? v._tag + "(" + __ae_show(v.value, true) + ")" : v._tag;
+}
+const fields = Object.keys(v).map((k) => {
+const shown = __ae_show(v[k], true);
+return (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : JSON.stringify(k)) + ": " + (shown === null ? String(v[k]) : shown);
+});
+return "{" + fields.join(", ") + "}";
+}
+function __ae_text(v) {
+const shown = __ae_show(v, false);
+return shown === null ? String(v) : shown;
+}
+function __ae_assert_eq(left, right, equal, label) {
+if (__ae_eq(left, right) === equal) return;
+const show = (v) => { const s = __ae_show(v, true); return s === null ? String(v) : s; };
+throw new __ae$Panic(label + "\n  left:  " + show(left) + "\n  right: " + show(right));
+}
+function print(...args) {
+console.log(...args.map((a) => {
+const shown = __ae_show(a, false);
+return shown === null ? a : shown;
+}));
+}
 function floor(n) { return Math.floor(Number(n)); }
 function ceil(n) { return Math.ceil(Number(n)); }
 function round(n) { return Math.round(Number(n)); }
@@ -141,8 +177,23 @@ if (!Object.prototype.hasOwnProperty.call(m, key)) return false;
 delete m[key];
 return true;
 }
+let __ae_taskContext;
 const time = {
-wait(ms) { return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0))); },
+wait(ms) {
+return new Promise((resolve, reject) => {
+const signal = __ae_taskContext?.getStore();
+const timer = setTimeout(() => {
+signal?.removeEventListener("abort", cancel);
+resolve();
+}, Math.max(0, Number(ms) || 0));
+function cancel() {
+clearTimeout(timer);
+reject(new Error("Task cancelled"));
+}
+if (signal?.aborted) cancel();
+else signal?.addEventListener("abort", cancel, {once:true});
+});
+},
 now() { return Date.now(); },
 iso() { return new Date().toISOString(); },
 };
@@ -180,6 +231,64 @@ return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20
 pick(list) {
 if (!Array.isArray(list) || list.length === 0) return None;
 return some(list[Math.floor(this.float() * list.length)]);
+},
+};
+const math = {
+sin(x) { return Math.sin(Number(x)); },
+cos(x) { return Math.cos(Number(x)); },
+sqrt(x) { return Math.sqrt(Number(x)); },
+atan2(y, x) { return Math.atan2(Number(y), Number(x)); },
+pi() { return Math.PI; },
+lerp(a, b, t) {
+const from = Number(a), to = Number(b), at = Number(t);
+return at === 1 ? to : from + (to - from) * at;
+},
+};
+const physics = {
+fall(y0, vy, g, t) {
+const at = Number(t);
+return Number(y0) + Number(vy) * at + 0.5 * Number(g) * at * at;
+},
+bounce(y0, vy, g, floor, restitution, t) {
+const ground = Number(floor), a = Math.abs(Number(g)), at = Math.max(0, Number(t));
+const e = Math.min(1, Math.max(0, Number(restitution)));
+const down = Number(g) > 0 || (Number(g) === 0 && ground >= Number(y0)) ? 1 : -1;
+const h0 = Math.max(0, (ground - Number(y0)) * down), u = -Number(vy) * down;
+const place = h => ground - down * Math.max(0, h);
+if (a === 0) {
+if (!(u < 0) || at * -u <= h0) return place(h0 + u * at);
+return place(e * (at * -u - h0));
+}
+const impact = Math.sqrt(u * u + 2 * a * h0), first = (u + impact) / a;
+if (!(at > first)) return place(h0 + u * at - 0.5 * a * at * at);
+let rest = at - first, speed = e * impact, flight = 2 * speed / a;
+if (!(flight > 0)) return ground;
+if (e === 1) rest %= flight;
+for (let i = 0; i < 256 && rest > flight; i++) {
+rest -= flight;
+speed *= e;
+flight = 2 * speed / a;
+}
+if (rest > flight) {
+const left = 1 - rest * (1 - e) / flight;
+if (!(left > 0)) return ground;
+const done = Math.pow(e, Math.floor(Math.log(left) / Math.log(e)));
+rest = Math.max(0, rest - flight * (1 - done) / (1 - e));
+speed *= done;
+flight = 2 * speed / a;
+while (rest > flight && flight > 0) {
+rest -= flight;
+speed *= e;
+flight = 2 * speed / a;
+}
+if (!(flight > 0)) return ground;
+}
+return place(speed * rest - 0.5 * a * rest * rest);
+},
+hit(x1, y1, r1, x2, y2, r2) {
+const dx = Number(x2) - Number(x1), dy = Number(y2) - Number(y1);
+const reach = Math.abs(Number(r1)) + Math.abs(Number(r2));
+return dx * dx + dy * dy <= reach * reach;
 },
 };
 function __ae_kind(v) {
@@ -285,6 +394,19 @@ function __ae_net_glob(pattern, target) {
 const parts = String(pattern).split("*").map((s) => s.replace(/[.+?^${}()|[\]\\\/-]/g, "\\$&"));
 return new RegExp("^" + parts.join(".*") + "$").test(target);
 }
+function __ae$requestScope(timeoutMs) {
+const group = __ae_taskContext?.getStore();
+if (group?.aborted) throw new Error("Task cancelled");
+const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const stop = () => controller?.abort();
+group?.addEventListener("abort", stop, {once:true});
+return { controller, finish() {
+if (timer) clearTimeout(timer);
+group?.removeEventListener("abort", stop);
+if (group?.aborted) throw new Error("Task cancelled");
+} };
+}
 async function __ae_net_request(method, url, body, opts) {
 const o = opts || {};
 const target = String(url);
@@ -301,8 +423,7 @@ return err(label + " blocked in tests: no net.mock matches '" + target + "'");
 }
 if (typeof fetch !== "function") return err(label + ": fetch is not available in this runtime");
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 10000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const headers = {};
 if (o.headers && typeof o.headers === "object") {
@@ -325,7 +446,7 @@ return ok(text);
 if (e && e.name === "AbortError") return err(label + " timed out after " + timeoutMs + "ms");
 return err("Network error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 }
 const net = {
@@ -355,14 +476,15 @@ const r = env.get(k);
 if (r && r._tag === "Some" && r.value) return String(r.value);
 }
 } catch (_) {}
-if (typeof globalThis !== "undefined" && globalThis.__aeEdgeEnv && globalThis.__aeEdgeEnv[k]) {
-return String(globalThis.__aeEdgeEnv[k]);
-}
 if (typeof process !== "undefined" && process.env && process.env[k]) {
 return String(process.env[k]);
 }
 return "";
 }
+const __aeMailbox = [];
+let __aeEmailTestMode = false;
+function __ae_email_reset() { __aeMailbox.length = 0; __aeEmailTestMode = true; }
+function __ae_bindProviders(__ae_ai_env) {
 function __ae_ai_match_mock(target) {
 if (__aeAiMocks === null) return null;
 const hay = String(target || "");
@@ -405,8 +527,7 @@ return err("ai.complete blocked in tests: no ai.mock matches '" + promptStr.slic
 if (typeof fetch !== "function") return err("ai: fetch is not available in this runtime");
 const { kind, model } = __ae_ai_provider(o.model);
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 30000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const sys = o.system ? String(o.system) : "";
 const temp = o.temperature !== undefined && o.temperature !== null ? Number(o.temperature) : undefined;
@@ -467,7 +588,7 @@ return ok(String(content));
 if (e && e.name === "AbortError") return err("ai request timed out after " + timeoutMs + "ms");
 return err("ai error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 }
 const ai = {
@@ -493,8 +614,7 @@ return ok(acc);
 if (typeof fetch !== "function") return err("ai.stream: fetch is not available in this runtime");
 const { kind, model } = __ae_ai_provider(o.model);
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 60000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const sys = o.system ? String(o.system) : "";
 const temp = o.temperature !== undefined && o.temperature !== null ? Number(o.temperature) : undefined;
@@ -577,7 +697,7 @@ return ok(full);
 if (e && e.name === "AbortError") return err("ai.stream timed out after " + timeoutMs + "ms");
 return err("ai.stream error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 },
 async extract(dec, modelName, schemaJson, prompt, opts) {
@@ -608,8 +728,7 @@ return err("ai.embed invalid mock JSON: " + __ae_errmsg(e));
 if (typeof fetch !== "function") return err("ai.embed: fetch is not available in this runtime");
 const model = String(o.model || __ae_ai_env("AI_EMBED_MODEL") || "text-embedding-3-small");
 const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 30000;
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+const {controller, finish} = __ae$requestScope(timeoutMs);
 try {
 const isGemini = model.toLowerCase().includes("gemini") || (!__ae_ai_env("OPENAI_API_KEY") && !__ae_ai_env("AI_API_KEY") && Boolean(__ae_ai_env("GEMINI_API_KEY")));
 let url = "";
@@ -645,7 +764,7 @@ return ok(vec.map(Number));
 if (e && e.name === "AbortError") return err("ai.embed timed out after " + timeoutMs + "ms");
 return err("ai.embed error: " + __ae_errmsg(e));
 } finally {
-if (timer) clearTimeout(timer);
+finish();
 }
 },
 cosine(a, b) {
@@ -667,9 +786,6 @@ response: typeof response === "string" ? response : JSON.stringify(response === 
 });
 },
 };
-const __aeMailbox = [];
-let __aeEmailTestMode = false;
-function __ae_email_reset() { __aeMailbox.length = 0; __aeEmailTestMode = true; }
 const email = {
 async send(a, b, c, d) {
 const opts = (a && typeof a === "object" && !Array.isArray(a))
@@ -728,6 +844,9 @@ sent() { return __aeMailbox.length; },
 last_to() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].to) : None; },
 last_subject() { return __aeMailbox.length ? some(__aeMailbox[__aeMailbox.length - 1].subject) : None; },
 };
+return {ai, email};
+}
+const {ai, email} = __ae_bindProviders(__ae_ai_env);
 function __ae_pure_sha256_bytes(bytes) {
 const K = [
 0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
@@ -837,6 +956,7 @@ return err("crypto.decrypt failed: " + __ae_errmsg(e));
 }
 },
 };
+const __ae_themes = new Map([]);
 const __AE_NET_ERR = "No se pudo conectar. Inténtalo de nuevo.";
 let __aeAuthToken = (() => {
 try {
@@ -921,6 +1041,7 @@ let es = null;
 let reconnectTimer = null;
 let debounceTimer = null;
 let delay = 1000;
+let reconnecting = false;
 const url = `/_aether/events?models=${encodeURIComponent(models.join(","))}`;
 function trigger() {
 if (closed) return;
@@ -935,17 +1056,28 @@ try { Promise.resolve(handler()).catch(() => {}); } catch (_) {}
 function connect() {
 if (closed) return;
 try {
-es = new EventSource(url);
-es.onopen = () => { delay = 1000; };
-es.addEventListener("change", trigger);
-es.onerror = () => {
-if (es) { try { es.close(); } catch (_) {} es = null; }
-if (!closed) {
+const stream = new EventSource(url);
+es = stream;
+stream.onopen = () => {
+if (closed || es !== stream) return;
+delay = 1000;
+if (reconnecting) trigger();
+reconnecting = false;
+};
+stream.addEventListener("change", trigger);
+stream.onerror = () => {
+if (es !== stream) return;
+es = null;
+try { stream.close(); } catch (_) {}
+retry();
+};
+} catch (_) { retry(); }
+}
+function retry() {
+if (closed) return;
+reconnecting = true;
 reconnectTimer = setTimeout(connect, delay);
 delay = Math.min(delay * 2, 5000);
-}
-};
-} catch (_) {}
 }
 connect();
 return () => {
@@ -954,30 +1086,6 @@ if (debounceTimer) clearTimeout(debounceTimer);
 if (reconnectTimer) clearTimeout(reconnectTimer);
 if (es) { try { es.close(); } catch (_) {} es = null; }
 };
-}
-function __ae_matchRoute(routes, pathname) {
-const clean = (p) => String(p || "/").replace(/\/+$/, "") || "/";
-const actual = clean(pathname);
-const actualSegs = actual === "/" ? [] : actual.slice(1).split("/");
-for (const r of routes) {
-const pat = clean(r.path);
-const patSegs = pat === "/" ? [] : pat.slice(1).split("/");
-if (patSegs.length !== actualSegs.length) continue;
-const params = {};
-let ok = true;
-for (let i = 0; i < patSegs.length; i++) {
-if (patSegs[i].startsWith(":")) {
-try { params[patSegs[i].slice(1)] = decodeURIComponent(actualSegs[i]); }
-catch (_) { params[patSegs[i].slice(1)] = actualSegs[i]; }
-} else if (patSegs[i] !== actualSegs[i]) {
-ok = false;
-break;
-}
-}
-if (ok) return { route: r, params };
-}
-const fallback = routes.find((r) => clean(r.path) === "/") || routes[0];
-return fallback ? { route: fallback, params: {} } : null;
 }
 async function __ae_rpc(service, method, args, expectResult = false) {
 const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -1282,11 +1390,47 @@ __aeModalClose();
 }
 });
 }
-function __ae_h(tag, props, children, key = null) {
+const __ae_builtinBars = new Map([["ocean","#081526"],["dark","#0b0d14"],["docs","#090b10"],["store","#0f172a"],["focus","#6366f1"]]);
+let __ae_activeMotion = {};
+function __ae_useTheme(value) {
+const name = __ae_themes.has(value) || __ae_builtinBars.has(value) ? value : "dark";
+const custom = __ae_themes.get(name);
+__ae_activeMotion = custom?.motion || {};
+if (typeof document !== "undefined") {
+const root = document.documentElement;
+if (root.dataset.aeTheme !== name) {
+root.dataset.aeTheme = root.dataset.theme = name;
+const dark = custom?.dark ?? (name !== "focus" && name !== "store");
+root.dataset.aeScheme = dark ? "dark" : "light";
+const meta = document.querySelector('meta[name="theme-color"]');
+if (meta) meta.content = custom?.background ?? __ae_builtinBars.get(name);
+}
+}
+return name;
+}
+function __ae_h(tag, props, children, key = null, cssClass) {
+if (cssClass) {
+props.className = props.className ? props.className + " " + cssClass : cssClass;
+}
 return { tag, props: props || {}, children: (children || []).flat(), key };
 }
-const __aeSvgTags = new Set(["svg", "g", "path", "rect", "polyline", "polygon", "circle", "line", "text", "title"]);
-function __ae_renderChart(kind, title, labels, values, tone, height, key = null) {
+function __ae_tabKey(event) {
+const current = event.currentTarget;
+const tabs = Array.from(current.parentElement.children);
+const index = tabs.indexOf(current);
+let next;
+switch (event.key) {
+case "Home": next = 0; break;
+case "End": next = tabs.length - 1; break;
+case "ArrowRight": next = (index + 1) % tabs.length; break;
+case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break;
+default: return;
+}
+event.preventDefault();
+tabs[next].click();
+}
+const __aeSvgTags = new Set(["svg", "g", "defs", "linearGradient", "stop", "path", "rect", "polyline", "polygon", "circle", "line", "text", "title"]);
+function __ae_renderChart(kind, title, labels, values, tone, height, key = null, cssClass) {
 const ls = Array.isArray(labels) ? labels.map(String) : [];
 const vs = Array.isArray(values) ? values.map((v) => Number(v) || 0) : [];
 const n = Math.max(ls.length, vs.length);
@@ -1340,13 +1484,17 @@ svgKids.push(__ae_h("text", { x: (x + bw / 2).toFixed(1), y: (h - 8).toFixed(1),
 const kids = [];
 if (title) kids.push(__ae_h("div", { className: "ae-chart-title" }, [String(title)]));
 kids.push(__ae_h("svg", { className: "ae-chart-svg", viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: "xMidYMid meet" }, svgKids));
-return __ae_h("div", { className: "ae-chart" }, kids, key);
+return __ae_h("div", { className: "ae-chart" }, kids, key, cssClass);
 }
 function __ae_applyProps(el, prevProps, nextProps) {
 el.__aeHandlers = el.__aeHandlers || {};
 const keys = new Set([...Object.keys(prevProps || {}), ...Object.keys(nextProps || {})]);
 for (const k of keys) {
 const v = nextProps[k];
+if (k === "__film" && el.localName === "orkalio-canvas") {
+el.scene = v;
+continue;
+}
 if (k === "className") {
 const nextCls = v || "";
 if (typeof SVGElement !== "undefined" && el instanceof SVGElement) {
@@ -1441,11 +1589,24 @@ __ae_patchChildren(dom, match.children, nc.children);
 dom = __ae_createDom(nc);
 }
 } else {
+const previous = oldChildren[i];
+if (previous && !__ae_isKeyed(previous) && previous._el?.parentNode === parent && previous.tag === nc.tag) {
+dom = previous._el;
+nc._el = dom;
+__ae_applyProps(dom, previous.props, nc.props);
+__ae_patchChildren(dom, previous.children, nc.children);
+} else {
 dom = __ae_createDom(nc);
+}
 }
 const refNode = parent.childNodes[i] || null;
 if (refNode !== dom) {
+if (dom.parentNode === parent && dom.contains(document.activeElement)) {
+const after = dom.nextSibling;
+while (parent.childNodes[i] !== dom) parent.insertBefore(parent.childNodes[i], after);
+} else {
 parent.insertBefore(dom, refNode);
+}
 }
 }
 for (const [k, oc] of oldByKey.entries()) {
@@ -1484,9 +1645,9 @@ return newVNode;
 function __ae_hlCode(code, lang) {
 const src = String(code ?? "");
 const l = String(lang || "ae").toLowerCase();
-if (l !== "ae" && l !== "aether") return [src];
+if (!["ae", "aether", "toco", "oki", "orkalio"].includes(l)) return [src];
 const re = new RegExp(
-"(\\/\\/[^\\n]*)|(r#\"(?:[^\"]|\"(?!#))*\"#|r\"[^\"]*\"|\"(?:\\\\.|[^\"\\\\])*\")|(@[a-z_]+)|\\b(model|service|view|enum|route|test|import|as|from|extern|fn|let|mut|state|derived|render|on_mount|on_live|uses|requires|ensures|where|if|else|match|for|in|while|break|continue|return|assert|bind|true|false|ok|err|some|None|Ok|Err|Some)\\b|\\b(String|Int|Float|Bool|Void|List|Map|Option|Result|Action|Page|Column|Row|Grid|Split|Card|Divider|Slot|Heading|Subheading|Text|Badge|Stat|ProgressBar|Banner|EmptyState|Image|Price|SpecRow|Link|Spinner|Avatar|Table|CodeBlock|Splash|Modal|Input|Textarea|Select|Button|Checkbox|Tabs)\\b|\\b(\\d+(?:\\.\\d+)?)\\b",
+"(\\/\\/[^\\n]*)|(r#\"(?:[^\"]|\"(?!#))*\"#|r\"[^\"]*\"|\"(?:\\\\.|[^\"\\\\])*\")|(@[a-z_]+)|\\b(model|api|crud|page|service|view|enum|route|test|import|as|from|extern|fn|let|mut|state|derived|render|on_mount|on_live|uses|requires|ensures|where|if|else|match|for|in|while|break|continue|return|assert|bind|true|false|ok|err|some|None|Ok|Err|Some)\\b|\\b(String|Int|Float|Bool|Void|List|Map|Option|Result|Action|Page|Column|Row|Grid|Split|Card|Motion|Scene|Shape|Solid|Landscape|Canvas|Circle|Rect|Line|Particles|Shader|Divider|Slot|Heading|Subheading|Text|Badge|Stat|ProgressBar|Banner|EmptyState|Image|Price|SpecRow|Link|Spinner|Avatar|Table|CodeBlock|Splash|Modal|Input|Textarea|Select|Button|Checkbox|Tabs)\\b|\\b(\\d+(?:\\.\\d+)?)\\b",
 "g"
 );
 const out = [];
@@ -1507,14 +1668,20 @@ return __ae_patchNode(root, oldVNode, newVNode, 0);
 function Todo(input = {}) {
 const id = input.id;
 const title = input.title;
-if (!((len(title) >= 1))) { throw new Error("Model constraint failed on Todo.title"); }
 const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Media";
 const category = (input.category !== undefined && input.category !== null) ? input.category : "Sin categoría";
 const done = (input.done !== undefined && input.done !== null) ? input.done : false;
 const pinned = (input.pinned !== undefined && input.pinned !== null) ? input.pinned : false;
 const archived = (input.archived !== undefined && input.archived !== null) ? input.archived : false;
 const created_at = (input.created_at !== undefined && input.created_at !== null) ? input.created_at : 0;
-return { id, title, priority, category, done, pinned, archived, created_at };
+return __ae_validate_Todo({ id, title, priority, category, done, pinned, archived, created_at });
+}
+function __ae_validate_Todo(__aeRow) {
+if (Object.prototype.hasOwnProperty.call(__aeRow, "title")) {
+const title = __aeRow.title;
+if (!((len(title) >= 1))) throw Object.assign(new Error("Model constraint failed on Todo.title"), { __aeValidation: true });
+}
+return __aeRow;
 }
 function __ae_decode_Todo(v, p = "Todo") {
 const o = __ae_dec_object(v, p, "Todo");
@@ -2096,6 +2263,7 @@ function renderView() {
 __aeModalClose = null;
 __compCtx.active = new Set();
 const __children = [];
+const __pageTheme_0 = __ae_useTheme("focus");
 const __c_0 = [];
 const __c_1 = [];
 const __c_2 = [];
@@ -2107,9 +2275,9 @@ const __c_6 = [];
 if (state.saving) {
 __c_6.push(__ae_h("span", { className: `ae-text${(false) ? " ae-strike" : ""}${(true) ? " ae-muted" : ""}` }, [String("Guardando…")], null));
 }
-__c_6.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "refresh-btn", onClick: refresh_list, onKeyDown: null }, [String("Actualizar")], null));
-__c_2.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${("end" === "between" ? "space-between" : "end" === "end" ? "flex-end" : "end" === "center" ? "center" : "flex-start")}` }, __c_6, null));
-__c_1.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${("between" === "between" ? "space-between" : "between" === "end" ? "flex-end" : "between" === "center" ? "center" : "flex-start")}` }, __c_2, null));
+__c_6.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "refresh-btn", "aria-label": null, onClick: refresh_list, onKeyDown: null }, [String("Actualizar")], null));
+__c_2.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("end")}` }, __c_6, null));
+__c_1.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_2, null));
 const __c_9 = [];
 { const __pv = Number(derived_summary().completed) || 0; const __pm = Number(derived_summary().total) || 0; const __pct = __pm <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((__pv / __pm) * 100))); __c_9.push(__ae_h("div", { className: "ae-progress-wrap" }, [__ae_h("div", { className: "ae-progress-head" }, [__ae_h("span", { className: "ae-progress-label" }, [String(`${derived_summary().pending} pendientes · ${derived_summary().completed} completadas`)]), __ae_h("span", { className: "ae-progress-pct" }, [`${__pct} %`])]), __ae_h("div", { className: "ae-progress-track", role: "progressbar", "aria-label": String(`${derived_summary().pending} pendientes · ${derived_summary().completed} completadas`), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(__pct) }, [__ae_h("div", { className: "ae-progress-fill", style: `width:${__pct}%` }, [])])], null)); }
 __c_1.push(__ae_h("div", { className: `ae-card ae-card-${"elevated"}`, style: `padding:${16}px` }, __c_9, null));
@@ -2117,15 +2285,15 @@ const __c_11 = [];
 const __c_12 = [];
 __c_12.push(__ae_h("span", { className: `ae-text${(false) ? " ae-strike" : ""}${(true) ? " ae-muted" : ""}` }, [String("Nueva tarea")], null));
 const __c_14 = [];
-__c_14.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.new_title, placeholder: "Escribe una nueva tarea...", "aria-label": "Título de nueva tarea", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-title", onInput: (e) => { state.new_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (submit_create)(); } } }, [], null));
-__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_priority, "aria-label": "Prioridad", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-priority", onChange: (e) => { state.new_priority = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Alta", "Media", "Baja"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_priority) }, [String(opt)])), null));
-__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_category, "aria-label": "Categoría", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-category", onChange: (e) => { state.new_category = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_category) }, [String(opt)])), null));
-__c_14.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "add-btn", onClick: submit_create, onKeyDown: null }, [String("Agregar")], null));
-__c_12.push(__ae_h("div", { className: `ae-row ae-row-compact-${"stack"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${("between" === "between" ? "space-between" : "between" === "end" ? "flex-end" : "between" === "center" ? "center" : "flex-start")}` }, __c_14, null));
+__c_14.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.new_title, placeholder: "Escribe una nueva tarea...", "aria-label": "Título de nueva tarea", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-title", onInput: (e) => { state.new_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (submit_create)(); } } }, [], "__ae_form_15"));
+__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_priority, "aria-label": "Prioridad", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-priority", onChange: (e) => { state.new_priority = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Alta", "Media", "Baja"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_priority) }, [String(opt)])), "__ae_form_16"));
+__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_category, "aria-label": "Categoría", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-category", onChange: (e) => { state.new_category = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_category) }, [String(opt)])), "__ae_form_17"));
+__c_14.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "add-btn", "aria-label": null, onClick: submit_create, onKeyDown: null }, [String("Agregar")], null));
+__c_12.push(__ae_h("div", { className: `ae-row ae-row-compact-${"stack"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_14, null));
 if ((!__ae_eq(state.create_error, ""))) {
 const __c_19 = [];
 if (state.create_can_retry) {
-__c_19.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, onClick: retry_create, onKeyDown: null }, [String("Reintentar")], null));
+__c_19.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: retry_create, onKeyDown: null }, [String("Reintentar")], null));
 }
 __c_12.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String(state.create_error)]), ...(Array.isArray(__c_19) && __c_19.length ? [__ae_h("div", { className: "ae-banner-actions" }, __c_19)] : [])], null));
 }
@@ -2134,21 +2302,21 @@ __c_1.push(__ae_h("div", { className: `ae-card ae-card-${"elevated"}`, style: `p
 const __c_21 = [];
 const __c_22 = [];
 const __c_23 = [];
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Todas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Todas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Todas", onClick: async () => ((await set_status_filter("Todas"))), onKeyDown: null }, [String("Todas")], null));
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Pendientes")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Pendientes"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Pendientes", onClick: async () => ((await set_status_filter("Pendientes"))), onKeyDown: null }, [String("Pendientes")], null));
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Completadas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Completadas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Completadas", onClick: async () => ((await set_status_filter("Completadas"))), onKeyDown: null }, [String("Completadas")], null));
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Archivadas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Archivadas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Archivadas", onClick: async () => ((await set_status_filter("Archivadas"))), onKeyDown: null }, [String("Archivadas")], null));
-__c_22.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${6}px;align-items:${"center"};justify-content:${("start" === "between" ? "space-between" : "start" === "end" ? "flex-end" : "start" === "center" ? "center" : "flex-start")}` }, __c_23, null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Todas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Todas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Todas", "aria-label": null, onClick: async () => ((await set_status_filter("Todas"))), onKeyDown: null }, [String("Todas")], null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Pendientes")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Pendientes"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Pendientes", "aria-label": null, onClick: async () => ((await set_status_filter("Pendientes"))), onKeyDown: null }, [String("Pendientes")], null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Completadas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Completadas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Completadas", "aria-label": null, onClick: async () => ((await set_status_filter("Completadas"))), onKeyDown: null }, [String("Completadas")], null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Archivadas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Archivadas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Archivadas", "aria-label": null, onClick: async () => ((await set_status_filter("Archivadas"))), onKeyDown: null }, [String("Archivadas")], null));
+__c_22.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${6}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("start")}` }, __c_23, null));
 const __c_28 = [];
-__c_28.push(__ae_h("select", { className: "ae-select", value: state.category_filter, "aria-label": "Filtrar por categoría", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-category", onChange: (e) => { state.category_filter = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Todas las categorías", "Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.category_filter) }, [String(opt)])), null));
-__c_28.push(__ae_h("select", { className: "ae-select", value: state.sort_order, "aria-label": "Ordenar tareas", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "sort-order", onChange: (e) => { state.sort_order = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Más recientes", "Prioridad"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.sort_order) }, [String(opt)])), null));
-__c_28.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.search_query, placeholder: "Buscar...", "aria-label": "Buscar tareas", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "search-input", onInput: (e) => { state.search_query = e.target.value; __ae_schedule(); }, onKeyDown: null }, [], null));
-__c_22.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${("start" === "between" ? "space-between" : "start" === "end" ? "flex-end" : "start" === "center" ? "center" : "flex-start")}` }, __c_28, null));
-__c_21.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${("between" === "between" ? "space-between" : "between" === "end" ? "flex-end" : "between" === "center" ? "center" : "flex-start")}` }, __c_22, null));
+__c_28.push(__ae_h("select", { className: "ae-select", value: state.category_filter, "aria-label": "Filtrar por categoría", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-category", onChange: (e) => { state.category_filter = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Todas las categorías", "Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.category_filter) }, [String(opt)])), "__ae_form_29"));
+__c_28.push(__ae_h("select", { className: "ae-select", value: state.sort_order, "aria-label": "Ordenar tareas", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "sort-order", onChange: (e) => { state.sort_order = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Más recientes", "Prioridad"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.sort_order) }, [String(opt)])), "__ae_form_30"));
+__c_28.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.search_query, placeholder: "Buscar...", "aria-label": "Buscar tareas", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "search-input", onInput: (e) => { state.search_query = e.target.value; __ae_schedule(); }, onKeyDown: null }, [], "__ae_form_31"));
+__c_22.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("start")}` }, __c_28, null));
+__c_21.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_22, null));
 __c_1.push(__ae_h("div", { className: `ae-col`, style: `gap:${10}px;padding:${0}px` }, __c_21, null));
 if ((!__ae_eq(state.load_error, ""))) {
 const __c_32 = [];
-__c_32.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, onClick: refresh_list, onKeyDown: null }, [String("Reintentar")], null));
+__c_32.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: refresh_list, onKeyDown: null }, [String("Reintentar")], null));
 __c_1.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String(state.load_error)]), ...(Array.isArray(__c_32) && __c_32.length ? [__ae_h("div", { className: "ae-banner-actions" }, __c_32)] : [])], null));
 }
 if (((!__ae_eq(state.row_error, "")) && (__ae_eq(state.row_error_id, "") || (!derived_visible_items().some((t) => (__ae_eq(t.id, state.row_error_id))))))) {
@@ -2156,8 +2324,8 @@ __c_1.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_
 }
 if ((!__ae_eq(state.undo_id, ""))) {
 const __c_35 = [];
-__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "undo-archive", onClick: undo_archive, onKeyDown: null }, [String("Deshacer")], null));
-__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, onClick: dismiss_undo, onKeyDown: null }, [String("Descartar")], null));
+__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "undo-archive", "aria-label": null, onClick: undo_archive, onKeyDown: null }, [String("Deshacer")], null));
+__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, "aria-label": null, onClick: dismiss_undo, onKeyDown: null }, [String("Descartar")], null));
 __c_1.push(__ae_h("div", { className: `ae-banner ae-banner-${"info"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String("Tarea archivada")]), ...(Array.isArray(__c_35) && __c_35.length ? [__ae_h("div", { className: "ae-banner-actions" }, __c_35)] : [])], null));
 }
 if ((((!state.loaded) && __ae_eq(len(state.todos), 0)) && __ae_eq(state.load_error, ""))) {
@@ -2166,7 +2334,7 @@ __c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: 
 if (__ae_eq(len(derived_visible_items()), 0)) {
 if (derived_has_search_or_category()) {
 const __c_39 = [];
-__c_39.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, onClick: clear_search_and_category, onKeyDown: null }, [String("Limpiar búsqueda y categoría")], null));
+__c_39.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, "aria-label": null, onClick: clear_search_and_category, onKeyDown: null }, [String("Limpiar búsqueda y categoría")], null));
 __c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No hay coincidencias")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Ninguna tarea coincide con tu búsqueda o categoría actual")]), ...(Array.isArray(__c_39) && __c_39.length ? [__ae_h("div", { className: "ae-empty-actions" }, __c_39)] : [])], null));
 } else {
 if (__ae_eq(state.status_filter, "Archivadas")) {
@@ -2192,24 +2360,24 @@ const __c_47 = [];
 if (__ae_eq(state.editing_id, todo.id)) {
 const __c_48 = [];
 const __c_49 = [];
-__c_49.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.edit_title, placeholder: "Título de la tarea", "aria-label": "Editar título", disabled: Boolean(state.busy), "data-ae-id": "edit-title", onInput: (e) => { state.edit_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (save_edit)(); } else if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [], null));
-__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_priority, "aria-label": "Editar prioridad", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_priority = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["Alta", "Media", "Baja"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_priority) }, [String(opt)])), null));
-__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_category, "aria-label": "Editar categoría", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_category = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_category) }, [String(opt)])), null));
-__c_48.push(__ae_h("div", { className: `ae-row ae-row-compact-${"stack"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${("between" === "between" ? "space-between" : "between" === "end" ? "flex-end" : "between" === "center" ? "center" : "flex-start")}` }, __c_49, null));
+__c_49.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.edit_title, placeholder: "Título de la tarea", "aria-label": "Editar título", disabled: Boolean(state.busy), "data-ae-id": "edit-title", onInput: (e) => { state.edit_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (save_edit)(); } else if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [], JSON.stringify(["__ae_form_50", __fk_46])));
+__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_priority, "aria-label": "Editar prioridad", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_priority = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["Alta", "Media", "Baja"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_priority) }, [String(opt)])), JSON.stringify(["__ae_form_51", __fk_46])));
+__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_category, "aria-label": "Editar categoría", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_category = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_category) }, [String(opt)])), JSON.stringify(["__ae_form_52", __fk_46])));
+__c_48.push(__ae_h("div", { className: `ae-row ae-row-compact-${"stack"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_49, null));
 if ((!__ae_eq(state.edit_error, ""))) {
 __c_48.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String(state.edit_error)]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-banner-actions" }, [])] : [])], null));
 }
 const __c_54 = [];
-__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, onClick: save_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Guardar")], null));
-__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, onClick: cancel_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Cancelar")], null));
-__c_48.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${("end" === "between" ? "space-between" : "end" === "end" ? "flex-end" : "end" === "center" ? "center" : "flex-start")}` }, __c_54, null));
+__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: save_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Guardar")], null));
+__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: cancel_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Cancelar")], null));
+__c_48.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("end")}` }, __c_54, null));
 __c_47.push(__ae_h("div", { className: `ae-col`, style: `gap:${10}px;padding:${0}px` }, __c_48, null));
 } else {
 const __c_57 = [];
 const __c_58 = [];
 const __c_59 = [];
 if ((!todo.archived)) {
-__c_59.push(__ae_h("input", { type: "checkbox", className: "ae-checkbox", checked: Boolean(todo.done), "aria-label": `Completar ${todo.title}`, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `check-${todo.id}`, onChange: (e) => { const __next = Boolean(e.target.checked); e.target.checked = Boolean(todo.done); (async (checked) => ((await change_done(todo.id, checked))))(__next); } }, [], null));
+__c_59.push(__ae_h("input", { type: "checkbox", className: "ae-checkbox", checked: Boolean(todo.done), "aria-label": `Completar ${todo.title}`, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `check-${todo.id}`, onChange: (e) => { const __next = Boolean(e.target.checked); e.target.checked = Boolean(todo.done); (async (checked) => ((await change_done(todo.id, checked))))(__next); } }, [], JSON.stringify(["__ae_form_60", __fk_46])));
 }
 const __c_61 = [];
 __c_61.push(__ae_h("span", { className: `ae-text${(todo.done) ? " ae-strike" : ""}${(false) ? " ae-muted" : ""}` }, [String(todo.title)], null));
@@ -2219,25 +2387,25 @@ __c_63.push(__ae_h("span", { className: `ae-badge ae-badge-${"accent"}`, "data-a
 }
 __c_63.push(__ae_h("span", { className: `ae-badge ae-badge-${priority_tone(todo.priority)}`, "data-ae-id": null }, [String(todo.priority)], null));
 __c_63.push(__ae_h("span", { className: `ae-badge ae-badge-${"neutral"}`, "data-ae-id": null }, [String(todo.category)], null));
-__c_61.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${6}px;align-items:${"center"};justify-content:${("start" === "between" ? "space-between" : "start" === "end" ? "flex-end" : "start" === "center" ? "center" : "flex-start")}` }, __c_63, null));
+__c_61.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${6}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("start")}` }, __c_63, null));
 __c_59.push(__ae_h("div", { className: `ae-col`, style: `gap:${4}px;padding:${0}px` }, __c_61, null));
-__c_58.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${("start" === "between" ? "space-between" : "start" === "end" ? "flex-end" : "start" === "center" ? "center" : "flex-start")}` }, __c_59, null));
+__c_58.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("start")}` }, __c_59, null));
 const __c_67 = [];
 if (todo.archived) {
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `restore-${todo.id}`, onClick: async () => ((await restore_todo(todo.id))), onKeyDown: null }, [String("Restaurar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `restore-${todo.id}`, "aria-label": null, onClick: async () => ((await restore_todo(todo.id))), onKeyDown: null }, [String("Restaurar")], null));
 } else {
 if ((!todo.done)) {
 if (todo.pinned) {
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Desfijar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, "aria-label": null, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Desfijar")], null));
 } else {
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Fijar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, "aria-label": null, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Fijar")], null));
 }
 }
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `edit-${todo.id}`, onClick: async () => ((await start_edit(todo))), onKeyDown: null }, [String("Editar")], null));
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `archive-${todo.id}`, onClick: async () => ((await archive_todo(todo.id))), onKeyDown: null }, [String("Archivar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `edit-${todo.id}`, "aria-label": null, onClick: async () => ((await start_edit(todo))), onKeyDown: null }, [String("Editar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `archive-${todo.id}`, "aria-label": null, onClick: async () => ((await archive_todo(todo.id))), onKeyDown: null }, [String("Archivar")], null));
 }
-__c_58.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${4}px;align-items:${"center"};justify-content:${("end" === "between" ? "space-between" : "end" === "end" ? "flex-end" : "end" === "center" ? "center" : "flex-start")}` }, __c_67, null));
-__c_57.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${("between" === "between" ? "space-between" : "between" === "end" ? "flex-end" : "between" === "center" ? "center" : "flex-start")}` }, __c_58, null));
+__c_58.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${4}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("end")}` }, __c_67, null));
+__c_57.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_58, null));
 if (((!__ae_eq(state.row_error, "")) && __ae_eq(state.row_error_id, todo.id))) {
 __c_57.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String(state.row_error)]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-banner-actions" }, [])] : [])], null));
 }
@@ -2250,8 +2418,7 @@ __c_1.push(__ae_h("div", { className: `ae-card ae-card-${"list"}`, style: `paddi
 }
 __c_0.push(__ae_h("div", { className: `ae-col`, style: `gap:${16}px;padding:${0}px` }, __c_1, null));
 if (typeof document !== "undefined") document.title = String("Mis tareas — Aether Todo");
-if (typeof document !== "undefined") document.documentElement.dataset.aeTheme = String("focus");
-__children.push(__ae_h("main", { className: `ae-page ae-page-${"focus"}` }, __c_0, null));
+__children.push(__ae_h("main", { className: `ae-page ae-page-${__pageTheme_0}` }, __c_0, null));
 for (const __ck of Array.from(__compStates.keys())) {
 if (!__compCtx.active.has(__ck)) {
 __compStates.delete(__ck);
