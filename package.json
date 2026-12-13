@@ -1,15 +1,15 @@
 {
-  "name": "aether-todo",
-  "version": "0.2.0",
+  "name": "orkalio-todo",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Full-stack Todo App (Backend + Web + Mobile) compiled from a single Aether (.ae) file",
+  "description": "Full-stack Todo App (Backend + Web + Mobile) compiled from a single Orkalio file",
   "scripts": {
     "start": "node generated/server/server.mjs",
     "dev": "PORT=3123 bun generated/server/server.mjs",
-    "build": "aether build todo.ae --target all --out generated",
-    "check": "aether check todo.ae --json",
-    "test": "aether test todo.ae --json",
-    "outline": "aether outline todo.ae --json"
+    "build": "orkalio build todo.ae --target all --minify --out generated",
+    "check": "orkalio check todo.ae --json",
+    "test": "orkalio test todo.ae --json",
+    "outline": "orkalio outline todo.ae --json"
   }
 }

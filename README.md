@@ -1,16 +1,16 @@
 <div align="center">
 
-# ✦ Aether Todo
+# ✦ Orkalio Todo
 
-**A complete Full-Stack Todo App (Backend + Web + Mobile) built from a single `.ae` file.**
+**A complete Full-Stack Todo App (Backend + Web + Mobile) compiled from a single Orkalio source file.**
 
-[![Built with Aether](https://img.shields.io/badge/built%20with-Aether%20v0.2-6366f1?style=flat-square)](https://github.com/bujosa/aether)
+[![Built with Orkalio](https://img.shields.io/badge/built%20with-Orkalio-6366f1?style=flat-square)](https://github.com/bujosa/orkalio)
 [![Backend](https://img.shields.io/badge/backend-Node%20%2F%20Bun%20RPC-10b981?style=flat-square)](generated/server/server.mjs)
 [![Web](https://img.shields.io/badge/web-Reactive%20DOM-0ea5e9?style=flat-square)](generated/web/app.js)
 [![Mobile](https://img.shields.io/badge/mobile-React%20Native%20%2F%20Expo-8b5cf6?style=flat-square)](generated/mobile/App.tsx)
 [![Zero Dependencies](https://img.shields.io/badge/runtime%20deps-0-f59e0b?style=flat-square)](package.json)
 
-[Aether Compiler (`bujosa/aether`)](https://github.com/bujosa/aether) · [Documentation (`bujosa/aether-docs`)](https://github.com/bujosa/aether-docs)
+[Orkalio Compiler (`bujosa/orkalio`)](https://github.com/bujosa/orkalio) · [Documentation (`bujosa/orkalio-docs`)](https://github.com/bujosa/orkalio-docs)
 
 </div>
 
@@ -30,9 +30,9 @@
 
 ```mermaid
 flowchart LR
-    SRC["todo.ae<br/>(290 lines)"] -->|aether build --target all| SRV["generated/server/server.mjs<br/>HTTP + RPC + JSON DB"]
-    SRC -->|aether build --target all| WEB["generated/web/<br/>index.html · app.js · styles.css"]
-    SRC -->|aether build --target all| MOB["generated/mobile/App.tsx<br/>React Native / Expo"]
+    SRC["todo.ae"] -->|orkalio build --target all| SRV["generated/server/server.mjs<br/>HTTP + RPC + SQLite"]
+    SRC -->|orkalio build --target all| WEB["generated/web/<br/>index.html · app.js · styles.css"]
+    SRC -->|orkalio build --target all| MOB["generated/mobile/App.tsx<br/>React Native / Expo"]
     WEB <-->|POST /_aether/rpc/Todos/*| SRV
     MOB <-->|POST /_aether/rpc/Todos/*| SRV
 ```
@@ -61,12 +61,12 @@ bun run dev
 PORT=3123 npm start
 ```
 
-### Rebuild from `todo.ae` (with Aether CLI installed)
+### Rebuild from `todo.ae` (with Orkalio CLI installed)
 
 ```bash
-aether check todo.ae --json
-aether test todo.ae --json
-aether build todo.ae --target all --out generated
+orkalio check todo.ae --json
+orkalio test todo.ae --json
+orkalio build todo.ae --target all --minify --out generated
 ```
 
 ---
@@ -74,8 +74,8 @@ aether build todo.ae --target all --out generated
 ## Project Structure
 
 ```text
-aether-todo/
-├── todo.ae                     # Full-stack Aether source (model + service + view + tests)
+orkalio-todo/
+├── todo.ae                     # Full-stack Orkalio source (model + service + view + tests)
 ├── package.json                # Zero-dependency run scripts
 └── generated/
     ├── server/server.mjs       # Runnable Node/Bun HTTP + RPC server
