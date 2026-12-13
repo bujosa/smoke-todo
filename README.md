@@ -21,7 +21,7 @@
 - **Single Source of Truth (`todo.ae`)** — Shared `model Todo`, backend `service Todos`, reactive `view TodoApp`, `route`, and 5 inline `test` blocks in one clean file.
 - **Real Disk Persistence** — Backend automatically persists todos to `.aether-data/db.json` with zero database setup.
 - **Zero-Glue Typed RPC** — Frontend & Mobile call `Todos.create(...)`, `Todos.toggle(...)`, `Todos.remove(...)`, and `Todos.clear_completed()` directly without `fetch` or REST boilerplate.
-- **Rich UI Out of the Box** — Glassmorphic cards, live KPI stat counters, animated daily progress bar, priority badges (`Alta` / `Media` / `Baja`), instant search, filter tabs, Enter-to-submit, and contract validation banners.
+- **Rich UI Out of the Box** — Glassmorphic cards, live KPI stat counters, animated daily progress bar, priority badges (`High` / `Medium` / `Low`), instant search, filter tabs, Enter-to-submit, and contract validation banners.
 - **Zero Runtime npm Dependencies** — Runs directly on Node 20+ or Bun!
 
 ---
