@@ -1036,7 +1036,7 @@ if ((!__ae_eq(a.created_at, b.created_at))) {
 return (b.created_at - a.created_at);
 }
 if ((a.id < b.id)) {
-return (-1);
+return -1;
 }
 if ((a.id > b.id)) {
 return 1;

@@ -1818,9 +1818,6 @@ return __ae_fail(p, __ae_errmsg(e));
 function normalize_todo(raw) {
 return Todo({ id: raw.id, title: raw.title, priority: raw.priority, category: raw.category, done: raw.done, pinned: raw.pinned, archived: raw.archived, created_at: raw.created_at });
 }
-function is_valid_priority(priority) {
-return ((__ae_eq(priority, "Alta") || __ae_eq(priority, "Media")) || __ae_eq(priority, "Baja"));
-}
 function is_valid_category(category) {
 return (((__ae_eq(category, "Sin categoría") || __ae_eq(category, "Trabajo")) || __ae_eq(category, "Personal")) || __ae_eq(category, "Estudio"));
 }
@@ -1829,7 +1826,7 @@ const clean = title.trim();
 if (((len(clean) < 1) || (len(clean) > 120))) {
 return err("Escribe un título de 1 a 120 caracteres.");
 }
-if ((!is_valid_priority(priority))) {
+if ((!((__ae_eq(priority, "Alta") || __ae_eq(priority, "Media")) || __ae_eq(priority, "Baja")))) {
 return err("Selecciona una prioridad válida.");
 }
 if ((!is_valid_category(category))) {
@@ -2131,6 +2128,31 @@ const wrapped = (route.returnsResult && result?._tag === "Ok")
 || (route.returnsOption && result?._tag === "Some");
 return {status: 200, payload: __ae_restJson((wrapped ? result.value : result) ?? null)};
 }
+function __ae_json_list(arr, itemFn) {
+if (!Array.isArray(arr)) return "[]";
+const len = arr.length;
+if (len === 0) return "[]";
+let out = "[" + itemFn(arr[0]);
+for (let i = 1; i < len; i++) out += "," + itemFn(arr[i]);
+return out + "]";
+}
+function __ae_httpResponseJson(route, result) {
+if (route.returnsResult && result?._tag === "Err") {
+const error = String(result.error || "Request failed");
+const status = /not found|no encontrad/i.test(error) ? 404
+: /unauthorized|no autorizado/i.test(error) ? 401
+: /forbidden|denegado/i.test(error) ? 403 : 400;
+return {status, json: '{"error":' + JSON.stringify(error) + '}'};
+}
+if (route.returnsOption && result?._tag === "None") {
+return {status: 404, json: '{"error":"Not found"}'};
+}
+const wrapped = (route.returnsResult && result?._tag === "Ok")
+|| (route.returnsOption && result?._tag === "Some");
+const val = (wrapped ? result.value : result) ?? null;
+if (route.serialize) return {status: 200, json: route.serialize(val)};
+return {status: 200, json: JSON.stringify(__ae_restJson(val))};
+}
 function __ae_rpcArguments(meta, body) {
 if (!body || typeof body !== "object" || Array.isArray(body)) {
 throw new Error('body must be a JSON object like { "args": [...] }');
@@ -2340,8 +2362,7 @@ __aeRecordMetric(req.method || "GET", pathname, Number(code) || 200, dur);
 const merged = __aeApplyMetaHeaders(hdrs || {}, req.headers.origin, reqId, dur);
 return res.writeHead(code, merged);
 }
-function sendJson(res, status, payload, extraHeaders = null) {
-const jsonStr = JSON.stringify(payload);
+function sendRawJson(res, status, jsonStr, extraHeaders = null) {
 const useGzip = jsonStr.length >= 1024 && __aeAcceptsGzip(res.__aeAcceptEnc);
 let body;
 let byteLen;
@@ -2374,6 +2395,9 @@ __aeWriteHead(m.req, res, m.pathname, m.start, m.reqId, status, headers);
 res.writeHead(status, headers);
 }
 res.end(body);
+}
+function sendJson(res, status, payload, extraHeaders = null) {
+sendRawJson(res, status, JSON.stringify(payload), extraHeaders);
 }
 const __aeOpenApiBuf = Buffer.from(__aetherOpenApiJson, "utf8");
 const __aeOpenApiGzip = __aeNodeZlib.gzipSync(__aeOpenApiBuf, { level: 6 });
@@ -3236,7 +3260,8 @@ __aeMetrics.cacheHits += 1;
 __aeMetrics.restCalls += 1;
 if (!extraHdrs) extraHdrs = {};
 extraHdrs["X-Aether-Cache"] = "HIT";
-sendJson(res, hit.status, hit.payload, extraHdrs);
+if (typeof hit.payload === "string") sendRawJson(res, hit.status, hit.payload, extraHdrs);
+else sendJson(res, hit.status, hit.payload, extraHdrs);
 return;
 }
 }
@@ -3266,14 +3291,14 @@ const svc = __aetherServices[r.service];
 const result = __aeNeedsReqStore
 ? await __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[r.fnName](...args))
 : await svc[r.fnName](...args);
-const {status: outStatus, payload: outPayload} = __ae_httpResponse(r, result);
+const {status: outStatus, json: outJson} = __ae_httpResponseJson(r, result);
 if (cacheKey && outStatus === 200) {
 __aeMetrics.cacheMisses += 1;
-__ae_cacheSet(cacheKey, outStatus, outPayload, r.cacheTtl, genBefore);
+__ae_cacheSet(cacheKey, outStatus, outJson, r.cacheTtl, genBefore);
 if (!extraHdrs) extraHdrs = {};
 extraHdrs["X-Aether-Cache"] = "MISS";
 }
-sendJson(res, outStatus, outPayload, extraHdrs);
+sendRawJson(res, outStatus, outJson, extraHdrs);
 } catch (e) {
 if (e && e.statusCode === 413) {
 sendJson(res, 413, { error: "Request payload exceeds 1 MiB limit" });
@@ -3448,8 +3473,7 @@ socket.on("error", cleanup);
 let server;
 const __useBunNative = typeof Bun !== "undefined" && typeof Bun.serve === "function" && !__aeDevHook;
 if (__useBunNative) {
-const __aeBunJson = (webReq, pathname, method, reqHrStart, reqId, status, payload, extraHdrs) => {
-const jsonStr = JSON.stringify(payload);
+const __aeBunRawJson = (webReq, pathname, method, reqHrStart, reqId, status, jsonStr, extraHdrs) => {
 const useGzip = jsonStr.length >= 1024 && __aeAcceptsGzip(webReq.headers.get("accept-encoding"));
 const body = useGzip ? __aeNodeZlib.gzipSync(Buffer.from(jsonStr, "utf8"), { level: 6 }) : jsonStr;
 const dur = Math.max(0, performance.now() - reqHrStart);
@@ -3483,6 +3507,8 @@ ip: fwd || "127.0.0.1",
 }
 return new Response(body, { status, headers: hdrs });
 };
+const __aeBunJson = (webReq, pathname, method, reqHrStart, reqId, status, payload, extraHdrs) =>
+__aeBunRawJson(webReq, pathname, method, reqHrStart, reqId, status, JSON.stringify(payload), extraHdrs);
 const __bunSrv = Bun.serve({
 port: PORT,
 ...(__aeHost ? {hostname: __aeHost} : {}),
@@ -3550,18 +3576,20 @@ __aeMetrics.cacheHits += 1;
 __aeMetrics.restCalls += 1;
 if (!extraHdrs) extraHdrs = {};
 extraHdrs["X-Aether-Cache"] = "HIT";
-return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, hit.status, hit.payload, extraHdrs);
+return typeof hit.payload === "string"
+? __aeBunRawJson(webReq, pathname, method, __reqHrStart, __reqId, hit.status, hit.payload, extraHdrs)
+: __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, hit.status, hit.payload, extraHdrs);
 }
 }
 const finishRoute = (result, genBefore) => {
-const { status: outStatus, payload: outPayload } = __ae_httpResponse(r, result);
+const { status: outStatus, json: outJson } = __ae_httpResponseJson(r, result);
 if (cacheKey && outStatus === 200) {
 __aeMetrics.cacheMisses += 1;
-__ae_cacheSet(cacheKey, outStatus, outPayload, r.cacheTtl, genBefore);
+__ae_cacheSet(cacheKey, outStatus, outJson, r.cacheTtl, genBefore);
 if (!extraHdrs) extraHdrs = {};
 extraHdrs["X-Aether-Cache"] = "MISS";
 }
-return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, outStatus, outPayload, extraHdrs);
+return __aeBunRawJson(webReq, pathname, method, __reqHrStart, __reqId, outStatus, outJson, extraHdrs);
 };
 const handleErr = (e) => {
 if (e && e.statusCode === 413) return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, 413, { error: "Request payload exceeds 1 MiB limit" }, null);
