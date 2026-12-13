@@ -2979,6 +2979,18 @@ throw new Error(`parameter '${name}' must be a boolean`);
 }
 return s;
 }
+function __ae_restJson(value) {
+if (value == null || typeof value !== "object") return value;
+if (Array.isArray(value)) return value.map(__ae_restJson);
+const keys = Object.keys(value);
+if (value._tag === "None" && keys.length === 1) return null;
+if (value._tag === "Some" && keys.length === 2 && Object.prototype.hasOwnProperty.call(value, "value")) {
+return __ae_restJson(value.value);
+}
+const out = {};
+for (const k of keys) out[k] = __ae_restJson(value[k]);
+return out;
+}
 function __ae_httpResponse(route, result) {
 if (route.returnsResult && result?._tag === "Err") {
 const error = String(result.error || "Request failed");
@@ -2992,7 +3004,7 @@ return {status: 404, payload: {error: "Not found"}};
 }
 const wrapped = (route.returnsResult && result?._tag === "Ok")
 || (route.returnsOption && result?._tag === "Some");
-return {status: 200, payload: (wrapped ? result.value : result) ?? null};
+return {status: 200, payload: __ae_restJson((wrapped ? result.value : result) ?? null)};
 }
 function __ae_rpcArguments(meta, body) {
 if (!body || typeof body !== "object" || Array.isArray(body)) {
