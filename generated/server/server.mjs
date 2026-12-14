@@ -1747,8 +1747,8 @@ async function __ae_queue_stats() { return { storage: "none", pending: 0, dead_l
 function Todo(input = {}) {
 const id = input.id;
 const title = input.title;
-const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Media";
-const category = (input.category !== undefined && input.category !== null) ? input.category : "Sin categoría";
+const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Medium";
+const category = (input.category !== undefined && input.category !== null) ? input.category : "Uncategorized";
 const done = (input.done !== undefined && input.done !== null) ? input.done : false;
 const pinned = (input.pinned !== undefined && input.pinned !== null) ? input.pinned : false;
 const archived = (input.archived !== undefined && input.archived !== null) ? input.archived : false;
@@ -1819,18 +1819,18 @@ function normalize_todo(raw) {
 return Todo({ id: raw.id, title: raw.title, priority: raw.priority, category: raw.category, done: raw.done, pinned: raw.pinned, archived: raw.archived, created_at: raw.created_at });
 }
 function is_valid_category(category) {
-return (((__ae_eq(category, "Sin categoría") || __ae_eq(category, "Trabajo")) || __ae_eq(category, "Personal")) || __ae_eq(category, "Estudio"));
+return (((__ae_eq(category, "Uncategorized") || __ae_eq(category, "Work")) || __ae_eq(category, "Personal")) || __ae_eq(category, "Study"));
 }
 function validate_todo_fields(title, priority, category) {
 const clean = title.trim();
 if (((len(clean) < 1) || (len(clean) > 120))) {
-return err("Escribe un título de 1 a 120 caracteres.");
+return err("Enter a title between 1 and 120 characters.");
 }
-if ((!((__ae_eq(priority, "Alta") || __ae_eq(priority, "Media")) || __ae_eq(priority, "Baja")))) {
-return err("Selecciona una prioridad válida.");
+if ((!((__ae_eq(priority, "High") || __ae_eq(priority, "Medium")) || __ae_eq(priority, "Low")))) {
+return err("Select a valid priority.");
 }
 if ((!is_valid_category(category))) {
-return err("Selecciona una categoría válida.");
+return err("Select a valid category.");
 }
 return ok(clean);
 }
@@ -1840,31 +1840,31 @@ const normalized = db.all("Todo").map((row) => (normalize_todo(row)));
 return ok(normalized);
 },
 create(id, title, priority, category) {
-let __d_4325;
+let __d_4372;
 if ((len(id.trim()) > 0)) {
-__d_4325 = id.trim();
+__d_4372 = id.trim();
 } else {
-__d_4325 = uid();
+__d_4372 = uid();
 }
-const safe_id = __d_4325;
+const safe_id = __d_4372;
 {
-const __m_4394 = db.find("Todo", safe_id);
-if (__m_4394 && __m_4394._tag === "Some") {
-const existing = __m_4394.value;
+const __m_4441 = db.find("Todo", safe_id);
+if (__m_4441 && __m_4441._tag === "Some") {
+const existing = __m_4441.value;
 return ok(normalize_todo(existing));
 }
-else if (__m_4394 && __m_4394._tag === "None") {
+else if (__m_4441 && __m_4441._tag === "None") {
 }
 else { throw new Error("Non-exhaustive match"); }
 }
 {
-const __m_4515 = validate_todo_fields(title, priority, category);
-if (__m_4515 && __m_4515._tag === "Err") {
-const msg = __m_4515.error;
+const __m_4562 = validate_todo_fields(title, priority, category);
+if (__m_4562 && __m_4562._tag === "Err") {
+const msg = __m_4562.error;
 return err(msg);
 }
-else if (__m_4515 && __m_4515._tag === "Ok") {
-const clean_title = __m_4515.value;
+else if (__m_4562 && __m_4562._tag === "Ok") {
+const clean_title = __m_4562.value;
 const todo = Todo({ id: safe_id, title: clean_title, priority: priority, category: category, done: false, pinned: false, archived: false, created_at: now() });
 db.insert("Todo", todo);
 return ok(todo);
@@ -1874,24 +1874,24 @@ else { throw new Error("Non-exhaustive match"); }
 },
 edit(id, title, priority, category) {
 {
-const __m_5090 = db.find("Todo", id);
-if (__m_5090 && __m_5090._tag === "None") {
-return err("Tarea no encontrada.");
+const __m_5137 = db.find("Todo", id);
+if (__m_5137 && __m_5137._tag === "None") {
+return err("Task not found.");
 }
-else if (__m_5090 && __m_5090._tag === "Some") {
-const raw = __m_5090.value;
+else if (__m_5137 && __m_5137._tag === "Some") {
+const raw = __m_5137.value;
 const existing = normalize_todo(raw);
 if (existing.archived) {
-return err("Restaura la tarea para cambiarla.");
+return err("Restore the task before editing it.");
 }
 {
-const __m_5331 = validate_todo_fields(title, priority, category);
-if (__m_5331 && __m_5331._tag === "Err") {
-const msg = __m_5331.error;
+const __m_5375 = validate_todo_fields(title, priority, category);
+if (__m_5375 && __m_5375._tag === "Err") {
+const msg = __m_5375.error;
 return err(msg);
 }
-else if (__m_5331 && __m_5331._tag === "Ok") {
-const clean_title = __m_5331.value;
+else if (__m_5375 && __m_5375._tag === "Ok") {
+const clean_title = __m_5375.value;
 const updated = Todo({ id: existing.id, title: clean_title, priority: priority, category: category, done: existing.done, pinned: existing.pinned, archived: existing.archived, created_at: existing.created_at });
 db.update("Todo", id, updated);
 return ok(updated);
@@ -1904,15 +1904,15 @@ else { throw new Error("Non-exhaustive match"); }
 },
 set_done(id, done) {
 {
-const __m_6003 = db.find("Todo", id);
-if (__m_6003 && __m_6003._tag === "None") {
-return err("Tarea no encontrada.");
+const __m_6047 = db.find("Todo", id);
+if (__m_6047 && __m_6047._tag === "None") {
+return err("Task not found.");
 }
-else if (__m_6003 && __m_6003._tag === "Some") {
-const raw = __m_6003.value;
+else if (__m_6047 && __m_6047._tag === "Some") {
+const raw = __m_6047.value;
 const existing = normalize_todo(raw);
 if (existing.archived) {
-return err("Restaura la tarea para cambiarla.");
+return err("Restore the task before editing it.");
 }
 const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: done, pinned: existing.pinned, archived: existing.archived, created_at: existing.created_at });
 db.update("Todo", id, updated);
@@ -1923,18 +1923,18 @@ else { throw new Error("Non-exhaustive match"); }
 },
 set_pinned(id, pinned) {
 {
-const __m_6736 = db.find("Todo", id);
-if (__m_6736 && __m_6736._tag === "None") {
-return err("Tarea no encontrada.");
+const __m_6777 = db.find("Todo", id);
+if (__m_6777 && __m_6777._tag === "None") {
+return err("Task not found.");
 }
-else if (__m_6736 && __m_6736._tag === "Some") {
-const raw = __m_6736.value;
+else if (__m_6777 && __m_6777._tag === "Some") {
+const raw = __m_6777.value;
 const existing = normalize_todo(raw);
 if (existing.archived) {
-return err("Restaura la tarea para cambiarla.");
+return err("Restore the task before editing it.");
 }
 if (existing.done) {
-return err("Solo puedes fijar tareas pendientes.");
+return err("Only pending tasks can be pinned.");
 }
 const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: existing.done, pinned: pinned, archived: existing.archived, created_at: existing.created_at });
 db.update("Todo", id, updated);
@@ -1945,12 +1945,12 @@ else { throw new Error("Non-exhaustive match"); }
 },
 set_archived(id, archived) {
 {
-const __m_7571 = db.find("Todo", id);
-if (__m_7571 && __m_7571._tag === "None") {
-return err("Tarea no encontrada.");
+const __m_7606 = db.find("Todo", id);
+if (__m_7606 && __m_7606._tag === "None") {
+return err("Task not found.");
 }
-else if (__m_7571 && __m_7571._tag === "Some") {
-const raw = __m_7571.value;
+else if (__m_7606 && __m_7606._tag === "Some") {
+const raw = __m_7606.value;
 const existing = normalize_todo(raw);
 const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: existing.done, pinned: existing.pinned, archived: archived, created_at: existing.created_at });
 db.update("Todo", id, updated);
@@ -1964,8 +1964,8 @@ const __aetherSchema = {
 "Todo": { validate: __ae_validate_Todo, fields: [
 { name: "id", kind: "text", opt: false },
 { name: "title", kind: "text", opt: false },
-{ name: "priority", kind: "text", opt: false, def: () => ("Media") },
-{ name: "category", kind: "text", opt: false, def: () => ("Sin categoría") },
+{ name: "priority", kind: "text", opt: false, def: () => ("Medium") },
+{ name: "category", kind: "text", opt: false, def: () => ("Uncategorized") },
 { name: "done", kind: "bool", opt: false, def: () => (false) },
 { name: "pinned", kind: "bool", opt: false, def: () => (false) },
 { name: "archived", kind: "bool", opt: false, def: () => (false) },
@@ -2260,7 +2260,7 @@ const __aetherHttpRoutes = [
 const __ae_httpTable = __ae_routeTable(__aetherHttpRoutes);
 const __aetherPolicy = {
 };
-const __aetherOpenApiJson = "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"Mis tareas — Aether Todo\",\"version\":\"1.0.0\",\"description\":\"Generated by Aether v1.5.0-dev.12\"},\"paths\":{\"/_aether/rpc/Todos/create\":{\"post\":{\"operationId\":\"rpc.Todos.create\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.create(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/edit\":{\"post\":{\"operationId\":\"rpc.Todos.edit\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.edit(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/list\":{\"post\":{\"operationId\":\"rpc.Todos.list\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.list()\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"net\"]}},\"/_aether/rpc/Todos/set_archived\":{\"post\":{\"operationId\":\"rpc.Todos.set_archived\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_archived(id: String, archived: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_done\":{\"post\":{\"operationId\":\"rpc.Todos.set_done\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_done(id: String, done: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_pinned\":{\"post\":{\"operationId\":\"rpc.Todos.set_pinned\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_pinned(id: String, pinned: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}}},\"components\":{\"securitySchemes\":{\"BearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"Aether-HMAC\"}},\"schemas\":{\"Todo\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\",\"minLength\":1},\"priority\":{\"type\":\"string\"},\"category\":{\"type\":\"string\"},\"done\":{\"type\":\"boolean\"},\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"created_at\":{\"type\":\"integer\"}},\"required\":[\"id\",\"title\"]},\"TodoSummary\":{\"type\":\"object\",\"properties\":{\"pending\":{\"type\":\"integer\"},\"completed\":{\"type\":\"integer\"},\"total\":{\"type\":\"integer\"}},\"required\":[\"pending\",\"completed\",\"total\"]},\"ErrorResponse\":{\"type\":\"object\",\"properties\":{\"error\":{\"type\":\"string\"}},\"required\":[\"error\"]}}}}";
+const __aetherOpenApiJson = "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"My Tasks — Orkalio Todo\",\"version\":\"1.0.0\",\"description\":\"Generated by Orkalio v1.5.0-dev.12\"},\"paths\":{\"/_aether/rpc/Todos/create\":{\"post\":{\"operationId\":\"rpc.Todos.create\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.create(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/edit\":{\"post\":{\"operationId\":\"rpc.Todos.edit\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.edit(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/list\":{\"post\":{\"operationId\":\"rpc.Todos.list\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.list()\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"net\"]}},\"/_aether/rpc/Todos/set_archived\":{\"post\":{\"operationId\":\"rpc.Todos.set_archived\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_archived(id: String, archived: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_done\":{\"post\":{\"operationId\":\"rpc.Todos.set_done\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_done(id: String, done: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_pinned\":{\"post\":{\"operationId\":\"rpc.Todos.set_pinned\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_pinned(id: String, pinned: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}}},\"components\":{\"securitySchemes\":{\"BearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"Aether-HMAC\"}},\"schemas\":{\"Todo\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\",\"minLength\":1},\"priority\":{\"type\":\"string\"},\"category\":{\"type\":\"string\"},\"done\":{\"type\":\"boolean\"},\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"created_at\":{\"type\":\"integer\"}},\"required\":[\"id\",\"title\"]},\"TodoSummary\":{\"type\":\"object\",\"properties\":{\"pending\":{\"type\":\"integer\"},\"completed\":{\"type\":\"integer\"},\"total\":{\"type\":\"integer\"}},\"required\":[\"pending\",\"completed\",\"total\"]},\"ErrorResponse\":{\"type\":\"object\",\"properties\":{\"error\":{\"type\":\"string\"}},\"required\":[\"error\"]}}}}";
 const __aetherJobs = [
 ];
 const __aetherWorkers = [
@@ -2269,7 +2269,7 @@ __ae_queue_register(__aetherWorkers);
 const __aetherServices = { Todos };
 const __aetherAuthMeta = {};
 const __aeNeedsReqStore = false;
-const __aeCompilerName = "Aether";
+const __aeCompilerName = "Orkalio";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "../web");
 const PORT = process.env.PORT !== undefined && process.env.PORT !== "" ? Number(process.env.PORT) : 3000;

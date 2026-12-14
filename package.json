@@ -3,13 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Full-stack Todo App (Backend + Web + Mobile) compiled from a single Orkalio file",
+  "description": "Full-stack Todo App (Single-Binary Native C11 / Node / Bun + Web + Mobile) compiled from one Orkalio (.oki) file",
   "scripts": {
     "start": "node generated/server/server.mjs",
     "dev": "PORT=3123 bun generated/server/server.mjs",
-    "build": "orkalio build todo.ae --target all --minify --out generated",
-    "check": "orkalio check todo.ae --json",
-    "test": "orkalio test todo.ae --json",
-    "outline": "orkalio outline todo.ae --json"
+    "build": "orkalio build todo.oki --target all --minify --out generated",
+    "build:native": "orkalio build todo.oki --target c --out generated",
+    "start:native": "PORT=3123 ./generated/c/main",
+    "check": "orkalio check todo.oki --json",
+    "test": "orkalio test todo.oki --json",
+    "outline": "orkalio outline todo.oki --json"
   }
 }

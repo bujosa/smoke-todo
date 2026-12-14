@@ -337,8 +337,8 @@ onPress={() => { onChange(String(opt)); setOpen(false); }}
 function Todo(input: Record<string, any> = {}) {
 const id = input.id;
 const title = input.title;
-const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Media";
-const category = (input.category !== undefined && input.category !== null) ? input.category : "Sin categoría";
+const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Medium";
+const category = (input.category !== undefined && input.category !== null) ? input.category : "Uncategorized";
 const done = (input.done !== undefined && input.done !== null) ? input.done : false;
 const pinned = (input.pinned !== undefined && input.pinned !== null) ? input.pinned : false;
 const archived = (input.archived !== undefined && input.archived !== null) ? input.archived : false;
@@ -406,18 +406,18 @@ return __ae_fail(p, __ae_errmsg(e));
 }
 }
 function priority_rank(priority) {
-if (__ae_eq(priority, "Alta")) {
+if (__ae_eq(priority, "High")) {
 return 0;
-} else if (__ae_eq(priority, "Media")) {
+} else if (__ae_eq(priority, "Medium")) {
 return 1;
 } else {
 return 2;
 }
 }
 function priority_tone(priority) {
-if (__ae_eq(priority, "Alta")) {
+if (__ae_eq(priority, "High")) {
 return "danger";
-} else if (__ae_eq(priority, "Media")) {
+} else if (__ae_eq(priority, "Medium")) {
 return "warning";
 } else {
 return "neutral";
@@ -445,14 +445,14 @@ return 1;
 return 0;
 }
 function compare_todos(a, b, status, order) {
-if ((!__ae_eq(status, "Archivadas"))) {
+if ((!__ae_eq(status, "Archived"))) {
 const ga = status_group(a);
 const gb = status_group(b);
 if ((!__ae_eq(ga, gb))) {
 return (ga - gb);
 }
 }
-if (__ae_eq(order, "Prioridad")) {
+if (__ae_eq(order, "Priority")) {
 const pa = priority_rank(a.priority);
 const pb = priority_rank(b.priority);
 if ((!__ae_eq(pa, pb))) {
@@ -462,22 +462,22 @@ return (pa - pb);
 return compare_ties(a, b);
 }
 function matches_filters(todo, status, category, query) {
-if (__ae_eq(status, "Archivadas")) {
+if (__ae_eq(status, "Archived")) {
 if ((!todo.archived)) {
 return false;
 }
-} else if (__ae_eq(status, "Pendientes")) {
+} else if (__ae_eq(status, "Pending")) {
 if ((todo.archived || todo.done)) {
 return false;
 }
-} else if (__ae_eq(status, "Completadas")) {
+} else if (__ae_eq(status, "Completed")) {
 if ((todo.archived || (!todo.done))) {
 return false;
 }
 } else if (todo.archived) {
 return false;
 }
-if (((!__ae_eq(category, "Todas las categorías")) && (!__ae_eq(todo.category, category)))) {
+if (((!__ae_eq(category, "All categories")) && (!__ae_eq(todo.category, category)))) {
 return false;
 }
 const q = query.trim().toLowerCase();
@@ -529,26 +529,26 @@ state.busy = false;
 state.saving = false;
 state.load_error = "";
 state.new_title = "";
-state.new_priority = "Media";
-state.new_category = "Sin categoría";
+state.new_priority = "Medium";
+state.new_category = "Uncategorized";
 state.pending_create_id = "";
 state.pending_create_title = "";
-state.pending_create_priority = "Media";
-state.pending_create_category = "Sin categoría";
+state.pending_create_priority = "Medium";
+state.pending_create_category = "Uncategorized";
 state.create_error = "";
 state.create_can_retry = false;
 state.editing_id = "";
 state.edit_title = "";
-state.edit_priority = "Media";
-state.edit_category = "Sin categoría";
+state.edit_priority = "Medium";
+state.edit_category = "Uncategorized";
 state.edit_error = "";
 state.row_error = "";
 state.row_error_id = "";
 state.undo_id = "";
-state.status_filter = "Todas";
-state.category_filter = "Todas las categorías";
+state.status_filter = "All";
+state.category_filter = "All categories";
 state.search_query = "";
-state.sort_order = "Más recientes";
+state.sort_order = "Newest";
 stateRef.current = state;
 }
 const state = stateRef.current;
@@ -591,7 +591,7 @@ AccessibilityInfo.setAccessibilityFocus(tag);
 const derived_is_editing = () => ((!__ae_eq(state.editing_id, "")));
 const derived_summary = () => (summarize_todos(state.todos));
 const derived_visible_items = () => (visible_todos(state.todos, state.status_filter, state.category_filter, state.search_query, state.sort_order));
-const derived_has_search_or_category = () => (((len(state.search_query.trim()) > 0) || (!__ae_eq(state.category_filter, "Todas las categorías"))));
+const derived_has_search_or_category = () => (((len(state.search_query.trim()) > 0) || (!__ae_eq(state.category_filter, "All categories"))));
 useEffect(() => {
 (async () => {
 (await refresh_list());
@@ -604,14 +604,14 @@ return;
 state.busy = true; __ae_sync();
 state.load_error = ""; __ae_sync();
 {
-const __m_9564 = (await Todos.list());
-if (__m_9564 && __m_9564._tag === "Ok") {
-const items = __m_9564.value;
+const __m_9570 = (await Todos.list());
+if (__m_9570 && __m_9570._tag === "Ok") {
+const items = __m_9570.value;
 state.todos = items; __ae_sync();
 state.loaded = true; __ae_sync();
 }
-else if (__m_9564 && __m_9564._tag === "Err") {
-const msg = __m_9564.error;
+else if (__m_9570 && __m_9570._tag === "Err") {
+const msg = __m_9570.error;
 state.load_error = msg; __ae_sync();
 state.loaded = true; __ae_sync();
 }
@@ -630,40 +630,40 @@ state.create_can_retry = false; __ae_sync();
 state.row_error = ""; __ae_sync();
 state.row_error_id = ""; __ae_sync();
 const same_as_pending = ((((!__ae_eq(state.pending_create_id, "")) && __ae_eq(state.new_title, state.pending_create_title)) && __ae_eq(state.new_priority, state.pending_create_priority)) && __ae_eq(state.new_category, state.pending_create_category));
-let __d_10169;
+let __d_10175;
 if (same_as_pending) {
-__d_10169 = state.pending_create_id;
+__d_10175 = state.pending_create_id;
 } else {
-__d_10169 = uid();
+__d_10175 = uid();
 }
-const req_id = __d_10169;
+const req_id = __d_10175;
 const req_title = state.new_title;
 const req_priority = state.new_priority;
 const req_category = state.new_category;
 {
-const __m_10345 = (await Todos.create(req_id, req_title, req_priority, req_category));
-if (__m_10345 && __m_10345._tag === "Ok") {
-const created = __m_10345.value;
+const __m_10351 = (await Todos.create(req_id, req_title, req_priority, req_category));
+if (__m_10351 && __m_10351._tag === "Ok") {
+const created = __m_10351.value;
 state.todos = upsert_todo(state.todos, created); __ae_sync();
 if (((__ae_eq(state.new_title, req_title) && __ae_eq(state.new_priority, req_priority)) && __ae_eq(state.new_category, req_category))) {
 state.new_title = ""; __ae_sync();
-state.new_priority = "Media"; __ae_sync();
-state.new_category = "Sin categoría"; __ae_sync();
+state.new_priority = "Medium"; __ae_sync();
+state.new_category = "Uncategorized"; __ae_sync();
 }
 state.pending_create_id = ""; __ae_sync();
 state.pending_create_title = ""; __ae_sync();
-state.pending_create_priority = "Media"; __ae_sync();
-state.pending_create_category = "Sin categoría"; __ae_sync();
+state.pending_create_priority = "Medium"; __ae_sync();
+state.pending_create_category = "Uncategorized"; __ae_sync();
 state.create_error = ""; __ae_sync();
 state.create_can_retry = false; __ae_sync();
 state.busy = false; __ae_sync();
 state.saving = false; __ae_sync();
 return ui.focus("new-title");
 }
-else if (__m_10345 && __m_10345._tag === "Err") {
-const msg = __m_10345.error;
+else if (__m_10351 && __m_10351._tag === "Err") {
+const msg = __m_10351.error;
 state.create_error = msg; __ae_sync();
-if (__ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo.")) {
+if ((__ae_eq(msg, "Could not connect. Please try again.") || __ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo."))) {
 state.pending_create_id = req_id; __ae_sync();
 state.pending_create_title = req_title; __ae_sync();
 state.pending_create_priority = req_priority; __ae_sync();
@@ -695,29 +695,29 @@ const req_title = state.pending_create_title;
 const req_priority = state.pending_create_priority;
 const req_category = state.pending_create_category;
 {
-const __m_11919 = (await Todos.create(req_id, req_title, req_priority, req_category));
-if (__m_11919 && __m_11919._tag === "Ok") {
-const created = __m_11919.value;
+const __m_11974 = (await Todos.create(req_id, req_title, req_priority, req_category));
+if (__m_11974 && __m_11974._tag === "Ok") {
+const created = __m_11974.value;
 state.todos = upsert_todo(state.todos, created); __ae_sync();
 if (((__ae_eq(state.new_title, req_title) && __ae_eq(state.new_priority, req_priority)) && __ae_eq(state.new_category, req_category))) {
 state.new_title = ""; __ae_sync();
-state.new_priority = "Media"; __ae_sync();
-state.new_category = "Sin categoría"; __ae_sync();
+state.new_priority = "Medium"; __ae_sync();
+state.new_category = "Uncategorized"; __ae_sync();
 }
 state.pending_create_id = ""; __ae_sync();
 state.pending_create_title = ""; __ae_sync();
-state.pending_create_priority = "Media"; __ae_sync();
-state.pending_create_category = "Sin categoría"; __ae_sync();
+state.pending_create_priority = "Medium"; __ae_sync();
+state.pending_create_category = "Uncategorized"; __ae_sync();
 state.create_error = ""; __ae_sync();
 state.create_can_retry = false; __ae_sync();
 state.busy = false; __ae_sync();
 state.saving = false; __ae_sync();
 return ui.focus("new-title");
 }
-else if (__m_11919 && __m_11919._tag === "Err") {
-const msg = __m_11919.error;
+else if (__m_11974 && __m_11974._tag === "Err") {
+const msg = __m_11974.error;
 state.create_error = msg; __ae_sync();
-if (__ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo.")) {
+if ((__ae_eq(msg, "Could not connect. Please try again.") || __ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo."))) {
 state.create_can_retry = true; __ae_sync();
 } else {
 state.pending_create_id = ""; __ae_sync();
@@ -762,9 +762,9 @@ state.saving = true; __ae_sync();
 state.edit_error = ""; __ae_sync();
 const target_id = state.editing_id;
 {
-const __m_13600 = (await Todos.edit(target_id, state.edit_title, state.edit_priority, state.edit_category));
-if (__m_13600 && __m_13600._tag === "Ok") {
-const updated = __m_13600.value;
+const __m_13704 = (await Todos.edit(target_id, state.edit_title, state.edit_priority, state.edit_category));
+if (__m_13704 && __m_13704._tag === "Ok") {
+const updated = __m_13704.value;
 state.todos = upsert_todo(state.todos, updated); __ae_sync();
 state.editing_id = ""; __ae_sync();
 state.edit_title = ""; __ae_sync();
@@ -778,8 +778,8 @@ return ui.focus(`edit-${target_id}`);
 return ui.focus(`filter-${state.status_filter}`);
 }
 }
-else if (__m_13600 && __m_13600._tag === "Err") {
-const msg = __m_13600.error;
+else if (__m_13704 && __m_13704._tag === "Err") {
+const msg = __m_13704.error;
 state.edit_error = msg; __ae_sync();
 state.busy = false; __ae_sync();
 state.saving = false; __ae_sync();
@@ -796,9 +796,9 @@ state.saving = true; __ae_sync();
 state.row_error = ""; __ae_sync();
 state.row_error_id = ""; __ae_sync();
 {
-const __m_14372 = (await Todos.set_done(id, next_done));
-if (__m_14372 && __m_14372._tag === "Ok") {
-const updated = __m_14372.value;
+const __m_14476 = (await Todos.set_done(id, next_done));
+if (__m_14476 && __m_14476._tag === "Ok") {
+const updated = __m_14476.value;
 state.todos = upsert_todo(state.todos, updated); __ae_sync();
 state.busy = false; __ae_sync();
 state.saving = false; __ae_sync();
@@ -809,8 +809,8 @@ return ui.focus(`check-${id}`);
 return ui.focus(`filter-${state.status_filter}`);
 }
 }
-else if (__m_14372 && __m_14372._tag === "Err") {
-const msg = __m_14372.error;
+else if (__m_14476 && __m_14476._tag === "Err") {
+const msg = __m_14476.error;
 state.row_error = msg; __ae_sync();
 state.row_error_id = id; __ae_sync();
 state.busy = false; __ae_sync();
@@ -828,13 +828,13 @@ state.saving = true; __ae_sync();
 state.row_error = ""; __ae_sync();
 state.row_error_id = ""; __ae_sync();
 {
-const __m_15028 = (await Todos.set_pinned(todo.id, (!todo.pinned)));
-if (__m_15028 && __m_15028._tag === "Ok") {
-const updated = __m_15028.value;
+const __m_15132 = (await Todos.set_pinned(todo.id, (!todo.pinned)));
+if (__m_15132 && __m_15132._tag === "Ok") {
+const updated = __m_15132.value;
 state.todos = upsert_todo(state.todos, updated); __ae_sync();
 }
-else if (__m_15028 && __m_15028._tag === "Err") {
-const msg = __m_15028.error;
+else if (__m_15132 && __m_15132._tag === "Err") {
+const msg = __m_15132.error;
 state.row_error = msg; __ae_sync();
 state.row_error_id = todo.id; __ae_sync();
 }
@@ -852,17 +852,17 @@ state.saving = true; __ae_sync();
 state.row_error = ""; __ae_sync();
 state.row_error_id = ""; __ae_sync();
 {
-const __m_15455 = (await Todos.set_archived(id, true));
-if (__m_15455 && __m_15455._tag === "Ok") {
-const updated = __m_15455.value;
+const __m_15559 = (await Todos.set_archived(id, true));
+if (__m_15559 && __m_15559._tag === "Ok") {
+const updated = __m_15559.value;
 state.todos = upsert_todo(state.todos, updated); __ae_sync();
 state.undo_id = id; __ae_sync();
 state.busy = false; __ae_sync();
 state.saving = false; __ae_sync();
 return ui.focus("undo-archive");
 }
-else if (__m_15455 && __m_15455._tag === "Err") {
-const msg = __m_15455.error;
+else if (__m_15559 && __m_15559._tag === "Err") {
+const msg = __m_15559.error;
 state.row_error = msg; __ae_sync();
 state.row_error_id = id; __ae_sync();
 state.busy = false; __ae_sync();
@@ -881,14 +881,14 @@ state.row_error = ""; __ae_sync();
 state.row_error_id = ""; __ae_sync();
 const restore_target = state.undo_id;
 {
-const __m_15994 = (await Todos.set_archived(restore_target, false));
-if (__m_15994 && __m_15994._tag === "Ok") {
-const updated = __m_15994.value;
+const __m_16098 = (await Todos.set_archived(restore_target, false));
+if (__m_16098 && __m_16098._tag === "Ok") {
+const updated = __m_16098.value;
 state.todos = upsert_todo(state.todos, updated); __ae_sync();
 state.undo_id = ""; __ae_sync();
 }
-else if (__m_15994 && __m_15994._tag === "Err") {
-const msg = __m_15994.error;
+else if (__m_16098 && __m_16098._tag === "Err") {
+const msg = __m_16098.error;
 state.row_error = msg; __ae_sync();
 state.row_error_id = ""; __ae_sync();
 }
@@ -909,16 +909,16 @@ state.saving = true; __ae_sync();
 state.row_error = ""; __ae_sync();
 state.row_error_id = ""; __ae_sync();
 {
-const __m_16479 = (await Todos.set_archived(id, false));
-if (__m_16479 && __m_16479._tag === "Ok") {
-const updated = __m_16479.value;
+const __m_16583 = (await Todos.set_archived(id, false));
+if (__m_16583 && __m_16583._tag === "Ok") {
+const updated = __m_16583.value;
 state.todos = upsert_todo(state.todos, updated); __ae_sync();
 if (__ae_eq(state.undo_id, id)) {
 state.undo_id = ""; __ae_sync();
 }
 }
-else if (__m_16479 && __m_16479._tag === "Err") {
-const msg = __m_16479.error;
+else if (__m_16583 && __m_16583._tag === "Err") {
+const msg = __m_16583.error;
 state.row_error = msg; __ae_sync();
 state.row_error_id = id; __ae_sync();
 }
@@ -938,7 +938,7 @@ if ((state.busy || derived_is_editing())) {
 return;
 }
 state.search_query = ""; __ae_sync();
-state.category_filter = "Todas las categorías"; __ae_sync();
+state.category_filter = "All categories"; __ae_sync();
 }
 const __ae_palette: __ae_Theme = __ae_theme("focus");
 const __ae_styles = __ae_palette.sheet ?? __ae_baseStyles;
@@ -949,29 +949,29 @@ return (
 <View style={[__ae_styles.col, { gap: 16, padding: 0 }]}>
 <View style={[isCompact && (("keep" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 12, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("between" as string) === "between" ? "space-between" : ("between" as string) === "end" ? "flex-end" : ("between" as string) === "center" ? "center" : "flex-start"), flexWrap: (("keep" as string)) === "keep" ? "nowrap" : "wrap" }]}>
 <View style={[__ae_styles.col, { gap: 2, padding: 0 }]}>
-<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Aether Todo"}</Text>
-<Text accessibilityRole="header" style={[__ae_styles.heading, { color: __ae_palette.text, fontSize: __ae_palette.titleSize ?? (isCompact ? 26 : 32) }, __ae_palette === OCEAN_THEME && __ae_styles.oceanTitle]}>{"Mis tareas"}</Text>
+<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Orkalio Todo"}</Text>
+<Text accessibilityRole="header" style={[__ae_styles.heading, { color: __ae_palette.text, fontSize: __ae_palette.titleSize ?? (isCompact ? 26 : 32) }, __ae_palette === OCEAN_THEME && __ae_styles.oceanTitle]}>{"My Tasks"}</Text>
 </View>
 <View style={[isCompact && (("keep" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 8, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("end" as string) === "between" ? "space-between" : ("end" as string) === "end" ? "flex-end" : ("end" as string) === "center" ? "center" : "flex-start"), flexWrap: (("keep" as string)) === "keep" ? "nowrap" : "wrap" }]}>
 {snap.saving ? (
 <>
-<Text style={[__ae_styles.text, { color: (true) ? __ae_palette.muted : __ae_palette.text }, (false) && __ae_styles.strike]}>{"Guardando…"}</Text>
+<Text style={[__ae_styles.text, { color: (true) ? __ae_palette.muted : __ae_palette.text }, (false) && __ae_styles.strike]}>{"Saving…"}</Text>
 </>
 ) : null}
-<Pressable ref={(el: any) => { const id = "refresh-btn"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(refresh_list)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Actualizar"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = "refresh-btn"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(refresh_list)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Refresh"}</Text></Pressable>
 </View>
 </View>
 <View style={[__ae_styles.card, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border, padding: (("elevated" as string)) === "list" ? 0 : 16 }, (("elevated" as string)) === "elevated" && __ae_styles.cardElevated, (("elevated" as string)) === "item" && __ae_styles.cardItem, (("elevated" as string)) === "list" && __ae_styles.cardList]}>
-{(() => { const __pm = Number(derived_summary().total) || 0; const __pct = __pm <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((Number(derived_summary().completed) / __pm) * 100))); return (<View accessibilityRole="progressbar" accessibilityLabel={String(`${derived_summary().pending} pendientes · ${derived_summary().completed} completadas`)} accessibilityValue={{ min: 0, max: 100, now: __pct }} style={__ae_styles.col}><View style={[__ae_styles.row, { justifyContent: "space-between" }]}><Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "600" }]}>{`${derived_summary().pending} pendientes · ${derived_summary().completed} completadas`}</Text><Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{`${__pct} %`}</Text></View><View style={[__ae_styles.progressTrack, { backgroundColor: __ae_palette.surface2 }]}><View style={[__ae_styles.progressFill, { backgroundColor: __ae_palette.accent, width: `${__pct}%` }]} /></View></View>); })()}
+{(() => { const __pm = Number(derived_summary().total) || 0; const __pct = __pm <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((Number(derived_summary().completed) / __pm) * 100))); return (<View accessibilityRole="progressbar" accessibilityLabel={String(`${derived_summary().pending} pending · ${derived_summary().completed} completed`)} accessibilityValue={{ min: 0, max: 100, now: __pct }} style={__ae_styles.col}><View style={[__ae_styles.row, { justifyContent: "space-between" }]}><Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "600" }]}>{`${derived_summary().pending} pending · ${derived_summary().completed} completed`}</Text><Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{`${__pct} %`}</Text></View><View style={[__ae_styles.progressTrack, { backgroundColor: __ae_palette.surface2 }]}><View style={[__ae_styles.progressFill, { backgroundColor: __ae_palette.accent, width: `${__pct}%` }]} /></View></View>); })()}
 </View>
 <View style={[__ae_styles.card, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border, padding: (("elevated" as string)) === "list" ? 0 : 16 }, (("elevated" as string)) === "elevated" && __ae_styles.cardElevated, (("elevated" as string)) === "item" && __ae_styles.cardItem, (("elevated" as string)) === "list" && __ae_styles.cardList]}>
 <View style={[__ae_styles.col, { gap: 10, padding: 0 }]}>
-<Text style={[__ae_styles.text, { color: (true) ? __ae_palette.muted : __ae_palette.text }, (false) && __ae_styles.strike]}>{"Nueva tarea"}</Text>
+<Text style={[__ae_styles.text, { color: (true) ? __ae_palette.muted : __ae_palette.text }, (false) && __ae_styles.strike]}>{"New task"}</Text>
 <View style={[isCompact && (("stack" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 8, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("between" as string) === "between" ? "space-between" : ("between" as string) === "end" ? "flex-end" : ("between" as string) === "center" ? "center" : "flex-start"), flexWrap: (("stack" as string)) === "keep" ? "nowrap" : "wrap" }]}>
-<TextInput ref={(el: any) => { const id = "new-title"; if (id) focusRefs.current[String(id)] = el; }} style={[__ae_styles.input, (true) && { flex: 1 }, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, color: __ae_palette.text }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} value={String(snap.new_title)} onChangeText={(v: string) => { state.new_title = v; __ae_sync(); }} placeholder={"Escribe una nueva tarea..."} placeholderTextColor={__ae_palette.muted} accessibilityLabel={"Título de nueva tarea"} secureTextEntry={(("text" as string)) === "password"} keyboardType={(("text" as string)) === "email" ? "email-address" : (("text" as string)) === "number" ? "numeric" : (("text" as string)) === "tel" ? "phone-pad" : (("text" as string)) === "url" ? "url" : "default"} autoCapitalize={((("text" as string)) === "email" || (("text" as string)) === "password" || (("text" as string)) === "url") ? "none" : "sentences"} editable={!Boolean((snap.busy || derived_is_editing()))} onSubmitEditing={submit_create} />
-<AetherSelect triggerRef={(el: any) => { const id = "new-priority"; if (id) focusRefs.current[String(id)] = el; }} value={snap.new_priority} options={["Alta", "Media", "Baja"]} onChange={(v: string) => { state.new_priority = v; __ae_sync(); }} label={"Prioridad"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
-<AetherSelect triggerRef={(el: any) => { const id = "new-category"; if (id) focusRefs.current[String(id)] = el; }} value={snap.new_category} options={["Sin categoría", "Trabajo", "Personal", "Estudio"]} onChange={(v: string) => { state.new_category = v; __ae_sync(); }} label={"Categoría"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
-<Pressable ref={(el: any) => { const id = "add-btn"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("primary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("primary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(submit_create)}><Text style={[__ae_styles.btnText, { color: ((false) || (("primary" as string)) === "primary") ? __ae_palette.onAccent : (("primary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Agregar"}</Text></Pressable>
+<TextInput ref={(el: any) => { const id = "new-title"; if (id) focusRefs.current[String(id)] = el; }} style={[__ae_styles.input, (true) && { flex: 1 }, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, color: __ae_palette.text }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} value={String(snap.new_title)} onChangeText={(v: string) => { state.new_title = v; __ae_sync(); }} placeholder={"Write a new task..."} placeholderTextColor={__ae_palette.muted} accessibilityLabel={"New task title"} secureTextEntry={(("text" as string)) === "password"} keyboardType={(("text" as string)) === "email" ? "email-address" : (("text" as string)) === "number" ? "numeric" : (("text" as string)) === "tel" ? "phone-pad" : (("text" as string)) === "url" ? "url" : "default"} autoCapitalize={((("text" as string)) === "email" || (("text" as string)) === "password" || (("text" as string)) === "url") ? "none" : "sentences"} editable={!Boolean((snap.busy || derived_is_editing()))} onSubmitEditing={submit_create} />
+<AetherSelect triggerRef={(el: any) => { const id = "new-priority"; if (id) focusRefs.current[String(id)] = el; }} value={snap.new_priority} options={["High", "Medium", "Low"]} onChange={(v: string) => { state.new_priority = v; __ae_sync(); }} label={"Priority"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
+<AetherSelect triggerRef={(el: any) => { const id = "new-category"; if (id) focusRefs.current[String(id)] = el; }} value={snap.new_category} options={["Uncategorized", "Work", "Personal", "Study"]} onChange={(v: string) => { state.new_category = v; __ae_sync(); }} label={"Category"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
+<Pressable ref={(el: any) => { const id = "add-btn"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("primary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("primary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(submit_create)}><Text style={[__ae_styles.btnText, { color: ((false) || (("primary" as string)) === "primary") ? __ae_palette.onAccent : (("primary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Add"}</Text></Pressable>
 </View>
 {(!__ae_eq(snap.create_error, "")) ? (
 <>
@@ -980,7 +980,7 @@ return (
 <View style={__ae_styles.row}>
 {snap.create_can_retry ? (
 <>
-<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(retry_create)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Reintentar"}</Text></Pressable>
+<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(retry_create)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Retry"}</Text></Pressable>
 </>
 ) : null}
 </View>
@@ -992,15 +992,15 @@ return (
 <View style={[__ae_styles.col, { gap: 10, padding: 0 }]}>
 <View style={[isCompact && (("wrap" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 8, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("between" as string) === "between" ? "space-between" : ("between" as string) === "end" ? "flex-end" : ("between" as string) === "center" ? "center" : "flex-start"), flexWrap: (("wrap" as string)) === "keep" ? "nowrap" : "wrap" }]}>
 <View style={[isCompact && (("wrap" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 6, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("start" as string) === "between" ? "space-between" : ("start" as string) === "end" ? "flex-end" : ("start" as string) === "center" ? "center" : "flex-start"), flexWrap: (("wrap" as string)) === "keep" ? "nowrap" : "wrap" }]}>
-<Pressable ref={(el: any) => { const id = "filter-Todas"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "Todas")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "Todas")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("Todas"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "Todas")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Todas"}</Text></Pressable>
-<Pressable ref={(el: any) => { const id = "filter-Pendientes"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "Pendientes")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "Pendientes")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("Pendientes"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "Pendientes")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Pendientes"}</Text></Pressable>
-<Pressable ref={(el: any) => { const id = "filter-Completadas"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "Completadas")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "Completadas")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("Completadas"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "Completadas")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Completadas"}</Text></Pressable>
-<Pressable ref={(el: any) => { const id = "filter-Archivadas"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "Archivadas")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "Archivadas")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("Archivadas"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "Archivadas")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Archivadas"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = "filter-All"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "All")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "All")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("All"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "All")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"All"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = "filter-Pending"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "Pending")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "Pending")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("Pending"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "Pending")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Pending"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = "filter-Completed"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "Completed")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "Completed")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("Completed"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "Completed")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Completed"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = "filter-Archived"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(__ae_eq(snap.status_filter, "Archived")), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((__ae_eq(snap.status_filter, "Archived")) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await set_status_filter("Archived"))))}><Text style={[__ae_styles.btnText, { color: ((__ae_eq(snap.status_filter, "Archived")) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Archived"}</Text></Pressable>
 </View>
 <View style={[isCompact && (("wrap" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 8, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("start" as string) === "between" ? "space-between" : ("start" as string) === "end" ? "flex-end" : ("start" as string) === "center" ? "center" : "flex-start"), flexWrap: (("wrap" as string)) === "keep" ? "nowrap" : "wrap" }]}>
-<AetherSelect triggerRef={(el: any) => { const id = "filter-category"; if (id) focusRefs.current[String(id)] = el; }} value={snap.category_filter} options={["Todas las categorías", "Sin categoría", "Trabajo", "Personal", "Estudio"]} onChange={(v: string) => { state.category_filter = v; __ae_sync(); }} label={"Filtrar por categoría"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
-<AetherSelect triggerRef={(el: any) => { const id = "sort-order"; if (id) focusRefs.current[String(id)] = el; }} value={snap.sort_order} options={["Más recientes", "Prioridad"]} onChange={(v: string) => { state.sort_order = v; __ae_sync(); }} label={"Ordenar tareas"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
-<TextInput ref={(el: any) => { const id = "search-input"; if (id) focusRefs.current[String(id)] = el; }} style={[__ae_styles.input, (true) && { flex: 1 }, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, color: __ae_palette.text }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} value={String(snap.search_query)} onChangeText={(v: string) => { state.search_query = v; __ae_sync(); }} placeholder={"Buscar..."} placeholderTextColor={__ae_palette.muted} accessibilityLabel={"Buscar tareas"} secureTextEntry={(("text" as string)) === "password"} keyboardType={(("text" as string)) === "email" ? "email-address" : (("text" as string)) === "number" ? "numeric" : (("text" as string)) === "tel" ? "phone-pad" : (("text" as string)) === "url" ? "url" : "default"} autoCapitalize={((("text" as string)) === "email" || (("text" as string)) === "password" || (("text" as string)) === "url") ? "none" : "sentences"} editable={!Boolean((snap.busy || derived_is_editing()))} onSubmitEditing={undefined} />
+<AetherSelect triggerRef={(el: any) => { const id = "filter-category"; if (id) focusRefs.current[String(id)] = el; }} value={snap.category_filter} options={["All categories", "Uncategorized", "Work", "Personal", "Study"]} onChange={(v: string) => { state.category_filter = v; __ae_sync(); }} label={"Filter by category"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
+<AetherSelect triggerRef={(el: any) => { const id = "sort-order"; if (id) focusRefs.current[String(id)] = el; }} value={snap.sort_order} options={["Newest", "Priority"]} onChange={(v: string) => { state.sort_order = v; __ae_sync(); }} label={"Sort tasks"} disabled={Boolean((snap.busy || derived_is_editing()))} theme={__ae_palette} />
+<TextInput ref={(el: any) => { const id = "search-input"; if (id) focusRefs.current[String(id)] = el; }} style={[__ae_styles.input, (true) && { flex: 1 }, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, color: __ae_palette.text }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} value={String(snap.search_query)} onChangeText={(v: string) => { state.search_query = v; __ae_sync(); }} placeholder={"Search..."} placeholderTextColor={__ae_palette.muted} accessibilityLabel={"Search tasks"} secureTextEntry={(("text" as string)) === "password"} keyboardType={(("text" as string)) === "email" ? "email-address" : (("text" as string)) === "number" ? "numeric" : (("text" as string)) === "tel" ? "phone-pad" : (("text" as string)) === "url" ? "url" : "default"} autoCapitalize={((("text" as string)) === "email" || (("text" as string)) === "password" || (("text" as string)) === "url") ? "none" : "sentences"} editable={!Boolean((snap.busy || derived_is_editing()))} onSubmitEditing={undefined} />
 </View>
 </View>
 </View>
@@ -1009,7 +1009,7 @@ return (
 <View style={[__ae_styles.banner, { backgroundColor: (("error" as string)) === "error" ? __ae_palette.badges.danger.bg : __ae_palette.badges.accent.bg, borderColor: __ae_palette.border }]}>
 <Text accessibilityLiveRegion="polite" style={[__ae_styles.bannerText, { color: (("error" as string)) === "error" ? __ae_palette.badges.danger.fg : __ae_palette.badges.accent.fg }]}>{snap.load_error}</Text>
 <View style={__ae_styles.row}>
-<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(refresh_list)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Reintentar"}</Text></Pressable>
+<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(refresh_list)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Retry"}</Text></Pressable>
 </View>
 </View>
 </>
@@ -1024,10 +1024,10 @@ return (
 {(!__ae_eq(snap.undo_id, "")) ? (
 <>
 <View style={[__ae_styles.banner, { backgroundColor: (("info" as string)) === "error" ? __ae_palette.badges.danger.bg : __ae_palette.badges.accent.bg, borderColor: __ae_palette.border }]}>
-<Text accessibilityLiveRegion="polite" style={[__ae_styles.bannerText, { color: (("info" as string)) === "error" ? __ae_palette.badges.danger.fg : __ae_palette.badges.accent.fg }]}>{"Tarea archivada"}</Text>
+<Text accessibilityLiveRegion="polite" style={[__ae_styles.bannerText, { color: (("info" as string)) === "error" ? __ae_palette.badges.danger.fg : __ae_palette.badges.accent.fg }]}>{"Task archived"}</Text>
 <View style={__ae_styles.row}>
-<Pressable ref={(el: any) => { const id = "undo-archive"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(undo_archive)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Deshacer"}</Text></Pressable>
-<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(dismiss_undo)}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Descartar"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = "undo-archive"; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(undo_archive)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Undo"}</Text></Pressable>
+<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(dismiss_undo)}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Dismiss"}</Text></Pressable>
 </View>
 </View>
 </>
@@ -1035,8 +1035,8 @@ return (
 {(((!snap.loaded) && __ae_eq(len(snap.todos), 0)) && __ae_eq(snap.load_error, "")) ? (
 <>
 <View style={[__ae_styles.empty, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border }]}>
-<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"Cargando tareas…"}</Text>
-<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Conectando con el servidor"}</Text>
+<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"Loading tasks…"}</Text>
+<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Connecting to server"}</Text>
 </View>
 </>
 ) : (
@@ -1046,43 +1046,43 @@ return (
 {derived_has_search_or_category() ? (
 <>
 <View style={[__ae_styles.empty, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border }]}>
-<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No hay coincidencias"}</Text>
-<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Ninguna tarea coincide con tu búsqueda o categoría actual"}</Text>
-<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(clear_search_and_category)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Limpiar búsqueda y categoría"}</Text></Pressable>
+<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No matches"}</Text>
+<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"No tasks match your current search or category filter"}</Text>
+<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(clear_search_and_category)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Clear search & category"}</Text></Pressable>
 </View>
 </>
 ) : (
 <>
-{__ae_eq(snap.status_filter, "Archivadas") ? (
+{__ae_eq(snap.status_filter, "Archived") ? (
 <>
 <View style={[__ae_styles.empty, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border }]}>
-<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No hay tareas archivadas"}</Text>
-<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Las tareas que archives aparecerán aquí para restaurarlas"}</Text>
+<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No archived tasks"}</Text>
+<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Tasks you archive will appear here so you can restore them anytime"}</Text>
 </View>
 </>
 ) : (
 <>
-{__ae_eq(snap.status_filter, "Completadas") ? (
+{__ae_eq(snap.status_filter, "Completed") ? (
 <>
 <View style={[__ae_styles.empty, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border }]}>
-<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No hay tareas completadas"}</Text>
-<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Marca una casilla para completar tu primera tarea"}</Text>
+<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No completed tasks"}</Text>
+<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Check off a task to complete your first item"}</Text>
 </View>
 </>
 ) : (
 <>
-{(__ae_eq(snap.status_filter, "Pendientes") && (len(snap.todos) > 0)) ? (
+{(__ae_eq(snap.status_filter, "Pending") && (len(snap.todos) > 0)) ? (
 <>
 <View style={[__ae_styles.empty, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border }]}>
-<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No hay tareas pendientes"}</Text>
-<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Todas tus tareas activas están completadas"}</Text>
+<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"All caught up"}</Text>
+<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Every active task is completed"}</Text>
 </View>
 </>
 ) : (
 <>
 <View style={[__ae_styles.empty, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.border }]}>
-<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"Sin tareas"}</Text>
-<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Agrega una tarea para empezar"}</Text>
+<Text style={[__ae_styles.text, { color: __ae_palette.text, fontWeight: "700", flex: 0 }]}>{"No tasks yet"}</Text>
+<Text style={[__ae_styles.subheading, { color: __ae_palette.muted }, __ae_palette === OCEAN_THEME && __ae_styles.oceanSubtitle]}>{"Add a task above to get started"}</Text>
 </View>
 </>
 )}
@@ -1103,9 +1103,9 @@ return (
 <>
 <View style={[__ae_styles.col, { gap: 10, padding: 0 }]}>
 <View style={[isCompact && (("stack" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 8, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("between" as string) === "between" ? "space-between" : ("between" as string) === "end" ? "flex-end" : ("between" as string) === "center" ? "center" : "flex-start"), flexWrap: (("stack" as string)) === "keep" ? "nowrap" : "wrap" }]}>
-<TextInput ref={(el: any) => { const id = "edit-title"; if (id) focusRefs.current[String(id)] = el; }} style={[__ae_styles.input, (true) && { flex: 1 }, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, color: __ae_palette.text }, (snap.busy) && __ae_styles.disabled]} value={String(snap.edit_title)} onChangeText={(v: string) => { state.edit_title = v; __ae_sync(); }} placeholder={"Título de la tarea"} placeholderTextColor={__ae_palette.muted} accessibilityLabel={"Editar título"} secureTextEntry={(("text" as string)) === "password"} keyboardType={(("text" as string)) === "email" ? "email-address" : (("text" as string)) === "number" ? "numeric" : (("text" as string)) === "tel" ? "phone-pad" : (("text" as string)) === "url" ? "url" : "default"} autoCapitalize={((("text" as string)) === "email" || (("text" as string)) === "password" || (("text" as string)) === "url") ? "none" : "sentences"} editable={!Boolean(snap.busy)} onSubmitEditing={save_edit} />
-<AetherSelect value={snap.edit_priority} options={["Alta", "Media", "Baja"]} onChange={(v: string) => { state.edit_priority = v; __ae_sync(); }} label={"Editar prioridad"} disabled={Boolean(snap.busy)} theme={__ae_palette} />
-<AetherSelect value={snap.edit_category} options={["Sin categoría", "Trabajo", "Personal", "Estudio"]} onChange={(v: string) => { state.edit_category = v; __ae_sync(); }} label={"Editar categoría"} disabled={Boolean(snap.busy)} theme={__ae_palette} />
+<TextInput ref={(el: any) => { const id = "edit-title"; if (id) focusRefs.current[String(id)] = el; }} style={[__ae_styles.input, (true) && { flex: 1 }, { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, color: __ae_palette.text }, (snap.busy) && __ae_styles.disabled]} value={String(snap.edit_title)} onChangeText={(v: string) => { state.edit_title = v; __ae_sync(); }} placeholder={"Task title"} placeholderTextColor={__ae_palette.muted} accessibilityLabel={"Edit title"} secureTextEntry={(("text" as string)) === "password"} keyboardType={(("text" as string)) === "email" ? "email-address" : (("text" as string)) === "number" ? "numeric" : (("text" as string)) === "tel" ? "phone-pad" : (("text" as string)) === "url" ? "url" : "default"} autoCapitalize={((("text" as string)) === "email" || (("text" as string)) === "password" || (("text" as string)) === "url") ? "none" : "sentences"} editable={!Boolean(snap.busy)} onSubmitEditing={save_edit} />
+<AetherSelect value={snap.edit_priority} options={["High", "Medium", "Low"]} onChange={(v: string) => { state.edit_priority = v; __ae_sync(); }} label={"Edit priority"} disabled={Boolean(snap.busy)} theme={__ae_palette} />
+<AetherSelect value={snap.edit_category} options={["Uncategorized", "Work", "Personal", "Study"]} onChange={(v: string) => { state.edit_category = v; __ae_sync(); }} label={"Edit category"} disabled={Boolean(snap.busy)} theme={__ae_palette} />
 </View>
 {(!__ae_eq(snap.edit_error, "")) ? (
 <>
@@ -1115,8 +1115,8 @@ return (
 </>
 ) : null}
 <View style={[isCompact && (("wrap" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 8, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("end" as string) === "between" ? "space-between" : ("end" as string) === "end" ? "flex-end" : ("end" as string) === "center" ? "center" : "flex-start"), flexWrap: (("wrap" as string)) === "keep" ? "nowrap" : "wrap" }]}>
-<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("primary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("primary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(save_edit)}><Text style={[__ae_styles.btnText, { color: ((false) || (("primary" as string)) === "primary") ? __ae_palette.onAccent : (("primary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Guardar"}</Text></Pressable>
-<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(cancel_edit)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Cancelar"}</Text></Pressable>
+<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("primary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("primary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(save_edit)}><Text style={[__ae_styles.btnText, { color: ((false) || (("primary" as string)) === "primary") ? __ae_palette.onAccent : (("primary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Save"}</Text></Pressable>
+<Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean(snap.busy) }} disabled={Boolean(snap.busy)} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("secondary" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("secondary" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, (snap.busy) && __ae_styles.disabled]} onPress={__ae_buttonPress(cancel_edit)}><Text style={[__ae_styles.btnText, { color: ((false) || (("secondary" as string)) === "primary") ? __ae_palette.onAccent : (("secondary" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Cancel"}</Text></Pressable>
 </View>
 </View>
 </>
@@ -1127,7 +1127,7 @@ return (
 <View style={[isCompact && (("keep" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 12, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("start" as string) === "between" ? "space-between" : ("start" as string) === "end" ? "flex-end" : ("start" as string) === "center" ? "center" : "flex-start"), flexWrap: (("keep" as string)) === "keep" ? "nowrap" : "wrap" }]}>
 {(!todo.archived) ? (
 <>
-<Switch ref={(el: any) => { const id = `check-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityLabel={`Completar ${todo.title}`} disabled={Boolean((snap.busy || derived_is_editing()))} value={Boolean(todo.done)} onValueChange={(v: boolean) => (async (checked) => ((await change_done(todo.id, checked))))(v)} trackColor={{ false: __ae_palette.borderStrong, true: __ae_palette.accent }} />
+<Switch ref={(el: any) => { const id = `check-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityLabel={`Complete ${todo.title}`} disabled={Boolean((snap.busy || derived_is_editing()))} value={Boolean(todo.done)} onValueChange={(v: boolean) => (async (checked) => ((await change_done(todo.id, checked))))(v)} trackColor={{ false: __ae_palette.borderStrong, true: __ae_palette.accent }} />
 </>
 ) : null}
 <View style={[__ae_styles.col, { gap: 4, padding: 0 }]}>
@@ -1135,7 +1135,7 @@ return (
 <View style={[isCompact && (("wrap" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 6, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("start" as string) === "between" ? "space-between" : ("start" as string) === "end" ? "flex-end" : ("start" as string) === "center" ? "center" : "flex-start"), flexWrap: (("wrap" as string)) === "keep" ? "nowrap" : "wrap" }]}>
 {((todo.pinned && (!todo.done)) && (!todo.archived)) ? (
 <>
-<View style={[__ae_styles.badge, { backgroundColor: (__ae_palette.badges[("accent" as string)] || __ae_palette.badges.neutral).bg }]}><Text style={[__ae_styles.badgeText, { color: (__ae_palette.badges[("accent" as string)] || __ae_palette.badges.neutral).fg }]}>{"Fijada"}</Text></View>
+<View style={[__ae_styles.badge, { backgroundColor: (__ae_palette.badges[("accent" as string)] || __ae_palette.badges.neutral).bg }]}><Text style={[__ae_styles.badgeText, { color: (__ae_palette.badges[("accent" as string)] || __ae_palette.badges.neutral).fg }]}>{"Pinned"}</Text></View>
 </>
 ) : null}
 <View style={[__ae_styles.badge, { backgroundColor: (__ae_palette.badges[(priority_tone(todo.priority) as string)] || __ae_palette.badges.neutral).bg }]}><Text style={[__ae_styles.badgeText, { color: (__ae_palette.badges[(priority_tone(todo.priority) as string)] || __ae_palette.badges.neutral).fg }]}>{todo.priority}</Text></View>
@@ -1146,7 +1146,7 @@ return (
 <View style={[isCompact && (("wrap" as string)) === "stack" ? __ae_styles.col : __ae_styles.row, { gap: 4, alignItems: (("center" as string) === "start" ? "flex-start" : ("center" as string) === "end" ? "flex-end" : ("center" as string) === "stretch" ? "stretch" : "center"), justifyContent: (("end" as string) === "between" ? "space-between" : ("end" as string) === "end" ? "flex-end" : ("end" as string) === "center" ? "center" : "flex-start"), flexWrap: (("wrap" as string)) === "keep" ? "nowrap" : "wrap" }]}>
 {todo.archived ? (
 <>
-<Pressable ref={(el: any) => { const id = `restore-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await restore_todo(todo.id))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Restaurar"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = `restore-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await restore_todo(todo.id))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Restore"}</Text></Pressable>
 </>
 ) : (
 <>
@@ -1154,17 +1154,17 @@ return (
 <>
 {todo.pinned ? (
 <>
-<Pressable ref={(el: any) => { const id = `pin-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await toggle_pin(todo))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Desfijar"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = `pin-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await toggle_pin(todo))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Unpin"}</Text></Pressable>
 </>
 ) : (
 <>
-<Pressable ref={(el: any) => { const id = `pin-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await toggle_pin(todo))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Fijar"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = `pin-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await toggle_pin(todo))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Pin"}</Text></Pressable>
 </>
 )}
 </>
 ) : null}
-<Pressable ref={(el: any) => { const id = `edit-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await start_edit(todo))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Editar"}</Text></Pressable>
-<Pressable ref={(el: any) => { const id = `archive-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await archive_todo(todo.id))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Archivar"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = `edit-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await start_edit(todo))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Edit"}</Text></Pressable>
+<Pressable ref={(el: any) => { const id = `archive-${todo.id}`; if (id) focusRefs.current[String(id)] = el; }} accessibilityRole="button" accessibilityState={{ selected: Boolean(false), disabled: Boolean((snap.busy || derived_is_editing())) }} disabled={Boolean((snap.busy || derived_is_editing()))} style={[__ae_styles.btn, __ae_palette === OCEAN_THEME && __ae_styles.oceanPill, ((false) || (("ghost" as string)) === "primary") ? { backgroundColor: __ae_palette.accent } : (("ghost" as string)) === "secondary" ? { backgroundColor: __ae_palette.surface, borderColor: __ae_palette.borderStrong, borderWidth: 1 } : { backgroundColor: "transparent" }, ((snap.busy || derived_is_editing())) && __ae_styles.disabled]} onPress={__ae_buttonPress(async () => ((await archive_todo(todo.id))))}><Text style={[__ae_styles.btnText, { color: ((false) || (("ghost" as string)) === "primary") ? __ae_palette.onAccent : (("ghost" as string)) === "danger" ? __ae_palette.danger : __ae_palette.text }]}>{"Archive"}</Text></Pressable>
 </>
 )}
 </View>

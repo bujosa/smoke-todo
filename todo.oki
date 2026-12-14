@@ -1,11 +1,13 @@
-// Aether Todo — Implemented strictly from Codex (gpt-6.2-sol) Specification (R1–R10)
-// Compiles from ONE .ae file to Backend (Node/Bun HTTP+RPC), Web (DOM), and Mobile (React Native/Expo)
+// Orkalio Todo — Full-Stack Reference App (R1–R10 Specification)
+// Compiles from ONE .oki file to:
+//   - Single-binary Native C11 Server + Embedded Web SPA + SQLite WAL (`--target c`)
+//   - Node/Bun Server + Reactive Web DOM + React Native / Expo Mobile (`--target all`)
 
 model Todo {
   id: String
   title: String where len(title) >= 1
-  priority: String = "Media"
-  category: String = "Sin categoría"
+  priority: String = "Medium"
+  category: String = "Uncategorized"
   done: Bool = false
   pinned: Bool = false
   archived: Bool = false
@@ -32,31 +34,31 @@ fn normalize_todo(raw: Todo) -> Todo {
 }
 
 fn is_valid_priority(priority: String) -> Bool {
-  priority == "Alta" || priority == "Media" || priority == "Baja"
+  priority == "High" || priority == "Medium" || priority == "Low"
 }
 
 fn is_valid_category(category: String) -> Bool {
-  category == "Sin categoría" || category == "Trabajo" || category == "Personal" || category == "Estudio"
+  category == "Uncategorized" || category == "Work" || category == "Personal" || category == "Study"
 }
 
 fn validate_todo_fields(title: String, priority: String, category: String) -> Result<String, String> {
   let clean = title.trim()
   if len(clean) < 1 || len(clean) > 120 {
-    return err("Escribe un título de 1 a 120 caracteres.")
+    return err("Enter a title between 1 and 120 characters.")
   }
   if !is_valid_priority(priority) {
-    return err("Selecciona una prioridad válida.")
+    return err("Select a valid priority.")
   }
   if !is_valid_category(category) {
-    return err("Selecciona una categoría válida.")
+    return err("Select a valid category.")
   }
   ok(clean)
 }
 
 fn priority_rank(priority: String) -> Int {
-  if priority == "Alta" {
+  if priority == "High" {
     return 0
-  } else if priority == "Media" {
+  } else if priority == "Medium" {
     return 1
   } else {
     return 2
@@ -64,9 +66,9 @@ fn priority_rank(priority: String) -> Int {
 }
 
 fn priority_tone(priority: String) -> String {
-  if priority == "Alta" {
+  if priority == "High" {
     return "danger"
-  } else if priority == "Media" {
+  } else if priority == "Medium" {
     return "warning"
   } else {
     return "neutral"
@@ -97,14 +99,14 @@ fn compare_ties(a: Todo, b: Todo) -> Int {
 }
 
 fn compare_todos(a: Todo, b: Todo, status: String, order: String) -> Int {
-  if status != "Archivadas" {
+  if status != "Archived" {
     let ga = status_group(a)
     let gb = status_group(b)
     if ga != gb {
       return ga - gb
     }
   }
-  if order == "Prioridad" {
+  if order == "Priority" {
     let pa = priority_rank(a.priority)
     let pb = priority_rank(b.priority)
     if pa != pb {
@@ -115,15 +117,15 @@ fn compare_todos(a: Todo, b: Todo, status: String, order: String) -> Int {
 }
 
 fn matches_filters(todo: Todo, status: String, category: String, query: String) -> Bool {
-  if status == "Archivadas" {
+  if status == "Archived" {
     if !todo.archived {
       return false
     }
-  } else if status == "Pendientes" {
+  } else if status == "Pending" {
     if todo.archived || todo.done {
       return false
     }
-  } else if status == "Completadas" {
+  } else if status == "Completed" {
     if todo.archived || !todo.done {
       return false
     }
@@ -133,7 +135,7 @@ fn matches_filters(todo: Todo, status: String, category: String, query: String) 
     }
   }
 
-  if category != "Todas las categorías" && todo.category != category {
+  if category != "All categories" && todo.category != category {
     return false
   }
 
@@ -206,11 +208,11 @@ service Todos {
     uses [db.read, db.write, net]
   {
     match db.find("Todo", id) {
-      None => err("Tarea no encontrada.")
+      None => err("Task not found.")
       Some(raw) => {
         let existing = normalize_todo(raw)
         if existing.archived {
-          return err("Restaura la tarea para cambiarla.")
+          return err("Restore the task before editing it.")
         }
         match validate_todo_fields(title, priority, category) {
           Err(msg) => err(msg)
@@ -237,11 +239,11 @@ service Todos {
     uses [db.read, db.write, net]
   {
     match db.find("Todo", id) {
-      None => err("Tarea no encontrada.")
+      None => err("Task not found.")
       Some(raw) => {
         let existing = normalize_todo(raw)
         if existing.archived {
-          return err("Restaura la tarea para cambiarla.")
+          return err("Restore the task before editing it.")
         }
         let updated = Todo(
           id: existing.id,
@@ -263,14 +265,14 @@ service Todos {
     uses [db.read, db.write, net]
   {
     match db.find("Todo", id) {
-      None => err("Tarea no encontrada.")
+      None => err("Task not found.")
       Some(raw) => {
         let existing = normalize_todo(raw)
         if existing.archived {
-          return err("Restaura la tarea para cambiarla.")
+          return err("Restore the task before editing it.")
         }
         if existing.done {
-          return err("Solo puedes fijar tareas pendientes.")
+          return err("Only pending tasks can be pinned.")
         }
         let updated = Todo(
           id: existing.id,
@@ -292,7 +294,7 @@ service Todos {
     uses [db.read, db.write, net]
   {
     match db.find("Todo", id) {
-      None => err("Tarea no encontrada.")
+      None => err("Task not found.")
       Some(raw) => {
         let existing = normalize_todo(raw)
         let updated = Todo(
@@ -320,34 +322,34 @@ view TodoApp() uses [ui, net] {
   state load_error: String = ""
 
   state new_title: String = ""
-  state new_priority: String = "Media"
-  state new_category: String = "Sin categoría"
+  state new_priority: String = "Medium"
+  state new_category: String = "Uncategorized"
   state pending_create_id: String = ""
   state pending_create_title: String = ""
-  state pending_create_priority: String = "Media"
-  state pending_create_category: String = "Sin categoría"
+  state pending_create_priority: String = "Medium"
+  state pending_create_category: String = "Uncategorized"
   state create_error: String = ""
   state create_can_retry: Bool = false
 
   state editing_id: String = ""
   state edit_title: String = ""
-  state edit_priority: String = "Media"
-  state edit_category: String = "Sin categoría"
+  state edit_priority: String = "Medium"
+  state edit_category: String = "Uncategorized"
   state edit_error: String = ""
 
   state row_error: String = ""
   state row_error_id: String = ""
   state undo_id: String = ""
 
-  state status_filter: String = "Todas"
-  state category_filter: String = "Todas las categorías"
+  state status_filter: String = "All"
+  state category_filter: String = "All categories"
   state search_query: String = ""
-  state sort_order: String = "Más recientes"
+  state sort_order: String = "Newest"
 
   derived is_editing = editing_id != ""
   derived summary = summarize_todos(todos)
   derived visible_items = visible_todos(todos, status_filter, category_filter, search_query, sort_order)
-  derived has_search_or_category = len(search_query.trim()) > 0 || category_filter != "Todas las categorías"
+  derived has_search_or_category = len(search_query.trim()) > 0 || category_filter != "All categories"
 
   on_mount {
     refresh_list()
@@ -398,13 +400,13 @@ view TodoApp() uses [ui, net] {
         todos = upsert_todo(todos, created)
         if new_title == req_title && new_priority == req_priority && new_category == req_category {
           new_title = ""
-          new_priority = "Media"
-          new_category = "Sin categoría"
+          new_priority = "Medium"
+          new_category = "Uncategorized"
         }
         pending_create_id = ""
         pending_create_title = ""
-        pending_create_priority = "Media"
-        pending_create_category = "Sin categoría"
+        pending_create_priority = "Medium"
+        pending_create_category = "Uncategorized"
         create_error = ""
         create_can_retry = false
         busy = false
@@ -413,7 +415,7 @@ view TodoApp() uses [ui, net] {
       }
       Err(msg) => {
         create_error = msg
-        if msg == "No se pudo conectar. Inténtalo de nuevo." {
+        if msg == "Could not connect. Please try again." || msg == "No se pudo conectar. Inténtalo de nuevo." {
           pending_create_id = req_id
           pending_create_title = req_title
           pending_create_priority = req_priority
@@ -451,13 +453,13 @@ view TodoApp() uses [ui, net] {
         todos = upsert_todo(todos, created)
         if new_title == req_title && new_priority == req_priority && new_category == req_category {
           new_title = ""
-          new_priority = "Media"
-          new_category = "Sin categoría"
+          new_priority = "Medium"
+          new_category = "Uncategorized"
         }
         pending_create_id = ""
         pending_create_title = ""
-        pending_create_priority = "Media"
-        pending_create_category = "Sin categoría"
+        pending_create_priority = "Medium"
+        pending_create_category = "Uncategorized"
         create_error = ""
         create_can_retry = false
         busy = false
@@ -466,7 +468,7 @@ view TodoApp() uses [ui, net] {
       }
       Err(msg) => {
         create_error = msg
-        if msg == "No se pudo conectar. Inténtalo de nuevo." {
+        if msg == "Could not connect. Please try again." || msg == "No se pudo conectar. Inténtalo de nuevo." {
           create_can_retry = true
         } else {
           pending_create_id = ""
@@ -679,23 +681,23 @@ view TodoApp() uses [ui, net] {
       return
     }
     search_query = ""
-    category_filter = "Todas las categorías"
+    category_filter = "All categories"
   }
 
   render {
-    Page(title: "Mis tareas — Aether Todo", theme: "focus") {
+    Page(title: "My Tasks — Orkalio Todo", theme: "focus") {
       Column(gap: 16, padding: 0) {
         Row(gap: 12, align: "center", justify: "between", compact: "keep") {
           Column(gap: 2, padding: 0) {
-            Subheading("Aether Todo")
-            Heading("Mis tareas")
+            Subheading("Orkalio Todo")
+            Heading("My Tasks")
           }
           Row(gap: 8, align: "center", justify: "end", compact: "keep") {
             if saving {
-              Text("Guardando…", muted: true)
+              Text("Saving…", muted: true)
             }
             Button(
-              label: "Actualizar",
+              label: "Refresh",
               variant: "secondary",
               disabled: busy || is_editing,
               control_id: "refresh-btn",
@@ -708,18 +710,18 @@ view TodoApp() uses [ui, net] {
           ProgressBar(
             value: summary.completed,
             max: summary.total,
-            label: "{summary.pending} pendientes · {summary.completed} completadas"
+            label: "{summary.pending} pending · {summary.completed} completed"
           )
         }
 
         Card(padding: 16, variant: "elevated") {
           Column(gap: 10, padding: 0) {
-            Text("Nueva tarea", muted: true)
+            Text("New task", muted: true)
             Row(gap: 8, align: "center", justify: "between", compact: "stack") {
               Input(
                 value: bind new_title,
-                placeholder: "Escribe una nueva tarea...",
-                label: "Título de nueva tarea",
+                placeholder: "Write a new task...",
+                label: "New task title",
                 disabled: busy || is_editing,
                 control_id: "new-title",
                 grow: true,
@@ -727,20 +729,20 @@ view TodoApp() uses [ui, net] {
               )
               Select(
                 value: bind new_priority,
-                options: ["Alta", "Media", "Baja"],
-                label: "Prioridad",
+                options: ["High", "Medium", "Low"],
+                label: "Priority",
                 disabled: busy || is_editing,
                 control_id: "new-priority"
               )
               Select(
                 value: bind new_category,
-                options: ["Sin categoría", "Trabajo", "Personal", "Estudio"],
-                label: "Categoría",
+                options: ["Uncategorized", "Work", "Personal", "Study"],
+                label: "Category",
                 disabled: busy || is_editing,
                 control_id: "new-category"
               )
               Button(
-                label: "Agregar",
+                label: "Add",
                 variant: "primary",
                 disabled: busy || is_editing,
                 control_id: "add-btn",
@@ -751,7 +753,7 @@ view TodoApp() uses [ui, net] {
               Banner(tone: "error", text: create_error) {
                 if create_can_retry {
                   Button(
-                    label: "Reintentar",
+                    label: "Retry",
                     variant: "secondary",
                     disabled: busy,
                     on_click: retry_create
@@ -766,58 +768,58 @@ view TodoApp() uses [ui, net] {
           Row(gap: 8, align: "center", justify: "between", compact: "wrap") {
             Row(gap: 6, align: "center", justify: "start", compact: "wrap") {
               Button(
-                label: "Todas",
+                label: "All",
                 variant: "ghost",
-                active: status_filter == "Todas",
+                active: status_filter == "All",
                 disabled: busy || is_editing,
-                control_id: "filter-Todas",
-                on_click: () => set_status_filter("Todas")
+                control_id: "filter-All",
+                on_click: () => set_status_filter("All")
               )
               Button(
-                label: "Pendientes",
+                label: "Pending",
                 variant: "ghost",
-                active: status_filter == "Pendientes",
+                active: status_filter == "Pending",
                 disabled: busy || is_editing,
-                control_id: "filter-Pendientes",
-                on_click: () => set_status_filter("Pendientes")
+                control_id: "filter-Pending",
+                on_click: () => set_status_filter("Pending")
               )
               Button(
-                label: "Completadas",
+                label: "Completed",
                 variant: "ghost",
-                active: status_filter == "Completadas",
+                active: status_filter == "Completed",
                 disabled: busy || is_editing,
-                control_id: "filter-Completadas",
-                on_click: () => set_status_filter("Completadas")
+                control_id: "filter-Completed",
+                on_click: () => set_status_filter("Completed")
               )
               Button(
-                label: "Archivadas",
+                label: "Archived",
                 variant: "ghost",
-                active: status_filter == "Archivadas",
+                active: status_filter == "Archived",
                 disabled: busy || is_editing,
-                control_id: "filter-Archivadas",
-                on_click: () => set_status_filter("Archivadas")
+                control_id: "filter-Archived",
+                on_click: () => set_status_filter("Archived")
               )
             }
 
             Row(gap: 8, align: "center", justify: "start", compact: "wrap") {
               Select(
                 value: bind category_filter,
-                options: ["Todas las categorías", "Sin categoría", "Trabajo", "Personal", "Estudio"],
-                label: "Filtrar por categoría",
+                options: ["All categories", "Uncategorized", "Work", "Personal", "Study"],
+                label: "Filter by category",
                 disabled: busy || is_editing,
                 control_id: "filter-category"
               )
               Select(
                 value: bind sort_order,
-                options: ["Más recientes", "Prioridad"],
-                label: "Ordenar tareas",
+                options: ["Newest", "Priority"],
+                label: "Sort tasks",
                 disabled: busy || is_editing,
                 control_id: "sort-order"
               )
               Input(
                 value: bind search_query,
-                placeholder: "Buscar...",
-                label: "Buscar tareas",
+                placeholder: "Search...",
+                label: "Search tasks",
                 disabled: busy || is_editing,
                 control_id: "search-input",
                 grow: true
@@ -829,7 +831,7 @@ view TodoApp() uses [ui, net] {
         if load_error != "" {
           Banner(tone: "error", text: load_error) {
             Button(
-              label: "Reintentar",
+              label: "Retry",
               variant: "secondary",
               disabled: busy,
               on_click: refresh_list
@@ -842,16 +844,16 @@ view TodoApp() uses [ui, net] {
         }
 
         if undo_id != "" {
-          Banner(tone: "info", text: "Tarea archivada") {
+          Banner(tone: "info", text: "Task archived") {
             Button(
-              label: "Deshacer",
+              label: "Undo",
               variant: "secondary",
               disabled: busy || is_editing,
               control_id: "undo-archive",
               on_click: undo_archive
             )
             Button(
-              label: "Descartar",
+              label: "Dismiss",
               variant: "ghost",
               disabled: busy || is_editing,
               on_click: dismiss_undo
@@ -860,37 +862,37 @@ view TodoApp() uses [ui, net] {
         }
 
         if !loaded && len(todos) == 0 && load_error == "" {
-          EmptyState(title: "Cargando tareas…", subtitle: "Conectando con el servidor")
+          EmptyState(title: "Loading tasks…", subtitle: "Connecting to server")
         } else if len(visible_items) == 0 {
           if has_search_or_category {
             EmptyState(
-              title: "No hay coincidencias",
-              subtitle: "Ninguna tarea coincide con tu búsqueda o categoría actual"
+              title: "No matches",
+              subtitle: "No tasks match your current search or category filter"
             ) {
               Button(
-                label: "Limpiar búsqueda y categoría",
+                label: "Clear search & category",
                 variant: "secondary",
                 disabled: busy || is_editing,
                 on_click: clear_search_and_category
               )
             }
-          } else if status_filter == "Archivadas" {
+          } else if status_filter == "Archived" {
             EmptyState(
-              title: "No hay tareas archivadas",
-              subtitle: "Las tareas que archives aparecerán aquí para restaurarlas"
+              title: "No archived tasks",
+              subtitle: "Tasks you archive will appear here so you can restore them anytime"
             )
-          } else if status_filter == "Completadas" {
+          } else if status_filter == "Completed" {
             EmptyState(
-              title: "No hay tareas completadas",
-              subtitle: "Marca una casilla para completar tu primera tarea"
+              title: "No completed tasks",
+              subtitle: "Check off a task to complete your first item"
             )
-          } else if status_filter == "Pendientes" && len(todos) > 0 {
+          } else if status_filter == "Pending" && len(todos) > 0 {
             EmptyState(
-              title: "No hay tareas pendientes",
-              subtitle: "Todas tus tareas activas están completadas"
+              title: "All caught up",
+              subtitle: "Every active task is completed"
             )
           } else {
-            EmptyState(title: "Sin tareas", subtitle: "Agrega una tarea para empezar")
+            EmptyState(title: "No tasks yet", subtitle: "Add a task above to get started")
           }
         } else {
           Card(padding: 0, variant: "list") {
@@ -901,8 +903,8 @@ view TodoApp() uses [ui, net] {
                     Row(gap: 8, align: "center", justify: "between", compact: "stack") {
                       Input(
                         value: bind edit_title,
-                        placeholder: "Título de la tarea",
-                        label: "Editar título",
+                        placeholder: "Task title",
+                        label: "Edit title",
                         disabled: busy,
                         control_id: "edit-title",
                         grow: true,
@@ -911,15 +913,15 @@ view TodoApp() uses [ui, net] {
                       )
                       Select(
                         value: bind edit_priority,
-                        options: ["Alta", "Media", "Baja"],
-                        label: "Editar prioridad",
+                        options: ["High", "Medium", "Low"],
+                        label: "Edit priority",
                         disabled: busy,
                         on_cancel: cancel_edit
                       )
                       Select(
                         value: bind edit_category,
-                        options: ["Sin categoría", "Trabajo", "Personal", "Estudio"],
-                        label: "Editar categoría",
+                        options: ["Uncategorized", "Work", "Personal", "Study"],
+                        label: "Edit category",
                         disabled: busy,
                         on_cancel: cancel_edit
                       )
@@ -929,14 +931,14 @@ view TodoApp() uses [ui, net] {
                     }
                     Row(gap: 8, align: "center", justify: "end", compact: "wrap") {
                       Button(
-                        label: "Guardar",
+                        label: "Save",
                         variant: "primary",
                         disabled: busy,
                         on_click: save_edit,
                         on_cancel: cancel_edit
                       )
                       Button(
-                        label: "Cancelar",
+                        label: "Cancel",
                         variant: "secondary",
                         disabled: busy,
                         on_click: cancel_edit,
@@ -951,7 +953,7 @@ view TodoApp() uses [ui, net] {
                         if !todo.archived {
                           Checkbox(
                             checked: todo.done,
-                            label: "Completar {todo.title}",
+                            label: "Complete {todo.title}",
                             disabled: busy || is_editing,
                             control_id: "check-{todo.id}",
                             on_change: (checked) => change_done(todo.id, checked)
@@ -961,7 +963,7 @@ view TodoApp() uses [ui, net] {
                           Text(todo.title, strike: todo.done)
                           Row(gap: 6, align: "center", justify: "start", compact: "wrap") {
                             if todo.pinned && !todo.done && !todo.archived {
-                              Badge(text: "Fijada", tone: "accent")
+                              Badge(text: "Pinned", tone: "accent")
                             }
                             Badge(text: todo.priority, tone: priority_tone(todo.priority))
                             Badge(text: todo.category, tone: "neutral")
@@ -972,7 +974,7 @@ view TodoApp() uses [ui, net] {
                       Row(gap: 4, align: "center", justify: "end", compact: "wrap") {
                         if todo.archived {
                           Button(
-                            label: "Restaurar",
+                            label: "Restore",
                             variant: "ghost",
                             disabled: busy || is_editing,
                             control_id: "restore-{todo.id}",
@@ -982,7 +984,7 @@ view TodoApp() uses [ui, net] {
                           if !todo.done {
                             if todo.pinned {
                               Button(
-                                label: "Desfijar",
+                                label: "Unpin",
                                 variant: "ghost",
                                 disabled: busy || is_editing,
                                 control_id: "pin-{todo.id}",
@@ -990,7 +992,7 @@ view TodoApp() uses [ui, net] {
                               )
                             } else {
                               Button(
-                                label: "Fijar",
+                                label: "Pin",
                                 variant: "ghost",
                                 disabled: busy || is_editing,
                                 control_id: "pin-{todo.id}",
@@ -999,14 +1001,14 @@ view TodoApp() uses [ui, net] {
                             }
                           }
                           Button(
-                            label: "Editar",
+                            label: "Edit",
                             variant: "ghost",
                             disabled: busy || is_editing,
                             control_id: "edit-{todo.id}",
                             on_click: () => start_edit(todo)
                           )
                           Button(
-                            label: "Archivar",
+                            label: "Archive",
                             variant: "ghost",
                             disabled: busy || is_editing,
                             control_id: "archive-{todo.id}",
@@ -1031,135 +1033,135 @@ view TodoApp() uses [ui, net] {
 
 route "/" -> TodoApp
 
-// ---- Inline Verification Suite (Codex Spec D.1: R1–R10) ----
+// ---- Inline Verification Suite (R1–R10) ----
 
-test "R1 lista vacía y consulta el estado guardado" {
+test "R1 lists empty state and persists created task" {
   assert len(Todos.list().unwrap()) == 0
-  let task = Todos.create("uno", "Preparar propuesta", "Media", "Trabajo").unwrap()
+  let task = Todos.create("one", "Prepare proposal", "Medium", "Work").unwrap()
   let items = Todos.list().unwrap()
   assert len(items) == 1
   assert items[0].id == task.id
-  assert items[0].title == "Preparar propuesta"
+  assert items[0].title == "Prepare proposal"
   assert !items[0].done && !items[0].pinned && !items[0].archived
   assert items[0].created_at > 0
 }
 
-test "R2 recorta el título y rechaza campos inválidos sin escribir" {
-  let blank = Todos.create("a", "   ", "Alta", "Trabajo")
+test "R2 trims title and rejects invalid fields without writing" {
+  let blank = Todos.create("a", "   ", "High", "Work")
   match blank {
-    Err(reason) => { assert reason == "Escribe un título de 1 a 120 caracteres." }
+    Err(reason) => { assert reason == "Enter a title between 1 and 120 characters." }
     Ok(_) => { assert false }
   }
   let mut too_long = ""
   for i in 0..121 {
     too_long = too_long + "x"
   }
-  assert Todos.create("b", too_long, "Media", "Trabajo").is_err()
-  assert Todos.create("c", "Válida", "Urgente", "Trabajo").is_err()
-  assert Todos.create("d", "Válida", "Media", "Otro").is_err()
+  assert Todos.create("b", too_long, "Medium", "Work").is_err()
+  assert Todos.create("c", "Valid", "Urgent", "Work").is_err()
+  assert Todos.create("d", "Valid", "Medium", "Other").is_err()
   assert len(Todos.list().unwrap()) == 0
-  let task = Todos.create("e", "  Revisar notas  ", "Baja", "Estudio").unwrap()
-  assert task.title == "Revisar notas"
-  assert task.priority == "Baja" && task.category == "Estudio"
+  let task = Todos.create("e", "  Review notes  ", "Low", "Study").unwrap()
+  assert task.title == "Review notes"
+  assert task.priority == "Low" && task.category == "Study"
 }
 
-test "R3 edita los tres campos y conserva identidad y estado" {
-  let task = Todos.create("a", "Borrador", "Media", "Trabajo").unwrap()
+test "R3 edits all three fields while preserving identity and completion state" {
+  let task = Todos.create("a", "Draft", "Medium", "Work").unwrap()
   assert Todos.set_done(task.id, true).is_ok()
-  assert Todos.edit(task.id, " ", "Alta", "Personal").is_err()
-  assert Todos.list().unwrap()[0].title == "Borrador"
-  let edited = Todos.edit(task.id, "  Publicar  ", "Alta", "Personal").unwrap()
-  assert edited.title == "Publicar" && edited.priority == "Alta"
+  assert Todos.edit(task.id, " ", "High", "Personal").is_err()
+  assert Todos.list().unwrap()[0].title == "Draft"
+  let edited = Todos.edit(task.id, "  Publish  ", "High", "Personal").unwrap()
+  assert edited.title == "Publish" && edited.priority == "High"
   assert edited.category == "Personal" && edited.done
   assert edited.id == task.id && edited.created_at == task.created_at
 }
 
-test "R4 completar es idempotente y reabrir persiste" {
-  let task = Todos.create("a", "Enviar", "Media", "Trabajo").unwrap()
+test "R4 completion is idempotent and reopening persists" {
+  let task = Todos.create("a", "Send", "Medium", "Work").unwrap()
   assert Todos.set_done(task.id, true).unwrap().done
   assert Todos.set_done(task.id, true).unwrap().done
   assert !Todos.set_done(task.id, false).unwrap().done
   assert !Todos.list().unwrap()[0].done
-  match Todos.set_done("ausente", true) {
-    Err(reason) => { assert reason == "Tarea no encontrada." }
+  match Todos.set_done("missing", true) {
+    Err(reason) => { assert reason == "Task not found." }
     Ok(_) => { assert false }
   }
 }
 
-test "R5 la fijación sobrevive a completar y reabrir" {
-  let task = Todos.create("a", "Preparar envío", "Baja", "Trabajo").unwrap()
+test "R5 pin state survives completion and reopening" {
+  let task = Todos.create("a", "Prepare shipment", "Low", "Work").unwrap()
   assert Todos.set_pinned(task.id, true).unwrap().pinned
   assert Todos.set_done(task.id, true).unwrap().pinned
   match Todos.set_pinned(task.id, false) {
-    Err(reason) => { assert reason == "Solo puedes fijar tareas pendientes." }
+    Err(reason) => { assert reason == "Only pending tasks can be pinned." }
     Ok(_) => { assert false }
   }
   assert Todos.set_done(task.id, false).unwrap().pinned
   assert !Todos.set_pinned(task.id, false).unwrap().pinned
 }
 
-test "R6 combina estado categoría y búsqueda" {
-  Todos.create("a", "Enviar café", "Alta", "Trabajo").unwrap()
-  Todos.create("b", "Comprar café", "Baja", "Personal").unwrap()
-  Todos.create("c", "Pedir café", "Media", "Trabajo").unwrap()
+test "R6 combines status, category, and case-insensitive search" {
+  Todos.create("a", "Send coffee", "High", "Work").unwrap()
+  Todos.create("b", "Buy coffee", "Low", "Personal").unwrap()
+  Todos.create("c", "Order coffee", "Medium", "Work").unwrap()
   Todos.set_done("c", true).unwrap()
-  Todos.create("d", "Archivar café", "Media", "Trabajo").unwrap()
+  Todos.create("d", "Archive coffee", "Medium", "Work").unwrap()
   Todos.set_archived("d", true).unwrap()
   let items = Todos.list().unwrap()
-  let pending = visible_todos(items, "Pendientes", "Trabajo", " CAFÉ ", "Más recientes")
+  let pending = visible_todos(items, "Pending", "Work", " COFFEE ", "Newest")
   assert len(pending) == 1 && pending[0].id == "a"
-  let archived = visible_todos(items, "Archivadas", "Trabajo", "café", "Más recientes")
+  let archived = visible_todos(items, "Archived", "Work", "coffee", "Newest")
   assert len(archived) == 1 && archived[0].id == "d"
-  assert len(visible_todos(items, "Todas", "Trabajo", "cafe", "Más recientes")) == 0
+  assert len(visible_todos(items, "All", "Work", "tea", "Newest")) == 0
 }
 
-test "R7 ordena grupos prioridad y empates sin mutar el origen" {
+test "R7 sorts groups, priority, and ties without mutating input" {
   let items = [
-    Todo(id: "b", title: "Media B", created_at: 20),
-    Todo(id: "a", title: "Media A", created_at: 20),
-    Todo(id: "h", title: "Alta antigua", priority: "Alta", created_at: 10),
-    Todo(id: "f", title: "Fijada", priority: "Baja", pinned: true, created_at: 1),
-    Todo(id: "z", title: "Terminada", priority: "Alta", done: true, pinned: true, created_at: 30)
+    Todo(id: "b", title: "Medium B", created_at: 20),
+    Todo(id: "a", title: "Medium A", created_at: 20),
+    Todo(id: "h", title: "Old High", priority: "High", created_at: 10),
+    Todo(id: "f", title: "Pinned", priority: "Low", pinned: true, created_at: 1),
+    Todo(id: "z", title: "Finished", priority: "High", done: true, pinned: true, created_at: 30)
   ]
-  let recent = visible_todos(items, "Todas", "Todas las categorías", "", "Más recientes")
+  let recent = visible_todos(items, "All", "All categories", "", "Newest")
   assert recent[0].id == "f" && recent[1].id == "a" && recent[2].id == "b"
   assert recent[3].id == "h" && recent[4].id == "z"
-  let priority = visible_todos(items, "Todas", "Todas las categorías", "", "Prioridad")
+  let priority = visible_todos(items, "All", "All categories", "", "Priority")
   assert priority[0].id == "f" && priority[1].id == "h" && priority[2].id == "a"
   assert priority[3].id == "b" && priority[4].id == "z"
   assert items[0].id == "b"
 }
 
-test "R8 el resumen excluye archivadas" {
-  Todos.create("a", "Pendiente", "Media", "Trabajo").unwrap()
-  Todos.create("b", "Completada", "Media", "Trabajo").unwrap()
+test "R8 summary excludes archived tasks" {
+  Todos.create("a", "Pending", "Medium", "Work").unwrap()
+  Todos.create("b", "Completed", "Medium", "Work").unwrap()
   Todos.set_done("b", true).unwrap()
-  Todos.create("c", "Archivada", "Media", "Trabajo").unwrap()
+  Todos.create("c", "Archived", "Medium", "Work").unwrap()
   Todos.set_archived("c", true).unwrap()
   let summary = summarize_todos(Todos.list().unwrap())
   assert summary.pending == 1 && summary.completed == 1 && summary.total == 2
   assert summarize_todos([]).total == 0
 }
 
-test "R9 restaurar conserva los datos originales" {
-  let task = Todos.create("a", "Propuesta", "Alta", "Trabajo").unwrap()
+test "R9 restoring preserves original data" {
+  let task = Todos.create("a", "Proposal", "High", "Work").unwrap()
   Todos.set_pinned(task.id, true).unwrap()
   Todos.set_done(task.id, true).unwrap()
   assert Todos.set_archived(task.id, true).unwrap().archived
-  match Todos.edit(task.id, "Cambio", "Baja", "Personal") {
-    Err(reason) => { assert reason == "Restaura la tarea para cambiarla." }
+  match Todos.edit(task.id, "Changed", "Low", "Personal") {
+    Err(reason) => { assert reason == "Restore the task before editing it." }
     Ok(_) => { assert false }
   }
   let restored = Todos.set_archived(task.id, false).unwrap()
   assert !restored.archived && restored.done && restored.pinned
   assert restored.id == task.id && restored.created_at == task.created_at
-  assert restored.title == "Propuesta" && restored.priority == "Alta"
-  assert restored.category == "Trabajo"
+  assert restored.title == "Proposal" && restored.priority == "High"
+  assert restored.category == "Work"
 }
 
-test "R10 reenviar una captura guarda una sola fila" {
-  let first = Todos.create("a", "Enviar propuesta", "Alta", "Trabajo").unwrap()
-  let retry = Todos.create("a", "Enviar propuesta", "Alta", "Trabajo").unwrap()
+test "R10 idempotent create retry stores only one row" {
+  let first = Todos.create("a", "Send proposal", "High", "Work").unwrap()
+  let retry = Todos.create("a", "Send proposal", "High", "Work").unwrap()
   assert retry.id == first.id && retry.created_at == first.created_at
   assert len(Todos.list().unwrap()) == 1
 }

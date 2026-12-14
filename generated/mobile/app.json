@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Mis tareas — Aether Todo",
-    "slug": "mis-tareas-aether-todo",
+    "name": "My Tasks — Orkalio Todo",
+    "slug": "my-tasks-orkalio-todo",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",

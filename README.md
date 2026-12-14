@@ -2,10 +2,11 @@
 
 # ✦ Orkalio Todo
 
-**A complete Full-Stack Todo App (Backend + Web + Mobile) compiled from a single Orkalio source file.**
+**A complete Full-Stack Todo App (Native Single Binary, Node/Bun Server, Reactive Web SPA, and React Native Mobile) compiled from one `.oki` file.**
 
 [![Built with Orkalio](https://img.shields.io/badge/built%20with-Orkalio-6366f1?style=flat-square)](https://github.com/bujosa/orkalio)
-[![Backend](https://img.shields.io/badge/backend-Node%20%2F%20Bun%20RPC-10b981?style=flat-square)](generated/server/server.mjs)
+[![Native Binary](https://img.shields.io/badge/native%20C11-~182%20KB%20single%20binary-ef4444?style=flat-square)](todo.oki)
+[![Backend](https://img.shields.io/badge/backend-Node%20%2F%20Bun%20%2F%20C11-10b981?style=flat-square)](generated/server/server.mjs)
 [![Web](https://img.shields.io/badge/web-Reactive%20DOM-0ea5e9?style=flat-square)](generated/web/app.js)
 [![Mobile](https://img.shields.io/badge/mobile-React%20Native%20%2F%20Expo-8b5cf6?style=flat-square)](generated/mobile/App.tsx)
 [![Zero Dependencies](https://img.shields.io/badge/runtime%20deps-0-f59e0b?style=flat-square)](package.json)
@@ -18,11 +19,11 @@
 
 ## Highlights
 
-- **Single Source of Truth (`todo.ae`)** — Shared `model Todo`, backend `service Todos`, reactive `view TodoApp`, `route`, and 5 inline `test` blocks in one clean file.
-- **Real Disk Persistence** — Backend automatically persists todos to `.aether-data/db.json` with zero database setup.
-- **Zero-Glue Typed RPC** — Frontend & Mobile call `Todos.create(...)`, `Todos.toggle(...)`, `Todos.remove(...)`, and `Todos.clear_completed()` directly without `fetch` or REST boilerplate.
-- **Rich UI Out of the Box** — Glassmorphic cards, live KPI stat counters, animated daily progress bar, priority badges (`High` / `Medium` / `Low`), instant search, filter tabs, Enter-to-submit, and contract validation banners.
-- **Zero Runtime npm Dependencies** — Runs directly on Node 20+ or Bun!
+- **Single Source of Truth (`todo.oki`)** — Shared `model Todo`, backend `service Todos`, reactive `view TodoApp`, `route`, and 10 inline `test` blocks (R1–R10) in one file.
+- **Compiles to ONE ~182 KB Native Binary (`--target c`)** — Embeds the minified Web SPA (`index.html`, `app.js`, `styles.css` with `ETag`/`304`), Typed RPC, OpenAPI 3.1, and lock-free SQLite WAL with zero Node/Bun required.
+- **Zero-Glue Typed RPC** — Web and Mobile call `Todos.list()`, `Todos.create(...)`, `Todos.edit(...)`, `Todos.set_done(...)`, `Todos.set_pinned(...)`, and `Todos.set_archived(...)` directly without REST boilerplate.
+- **Full Task Workflow** — Inline editing, pinning, archiving with one-click Undo, priorities (`High` / `Medium` / `Low`), categories (`Work` / `Personal` / `Study`), search, progress bar, and idempotent retry handling.
+- **Zero Runtime Dependencies** — Ship as a standalone native C11 binary or run directly on Node 20+ / Bun.
 
 ---
 
@@ -30,11 +31,12 @@
 
 ```mermaid
 flowchart LR
-    SRC["todo.ae"] -->|orkalio build --target all| SRV["generated/server/server.mjs<br/>HTTP + RPC + SQLite"]
-    SRC -->|orkalio build --target all| WEB["generated/web/<br/>index.html · app.js · styles.css"]
-    SRC -->|orkalio build --target all| MOB["generated/mobile/App.tsx<br/>React Native / Expo"]
-    WEB <-->|POST /_aether/rpc/Todos/*| SRV
-    MOB <-->|POST /_aether/rpc/Todos/*| SRV
+    SRC["todo.oki"] -->|"orkalio build --target c"| NAT["Single ~182 KB Native Binary<br/>Web SPA + Typed RPC + SQLite WAL"]
+    SRC -->|"orkalio build --target all"| SRV["generated/server/server.mjs<br/>HTTP + RPC + SQLite"]
+    SRC -->|"orkalio build --target all"| WEB["generated/web/<br/>index.html · app.js · styles.css"]
+    SRC -->|"orkalio build --target all"| MOB["generated/mobile/App.tsx<br/>React Native / Expo"]
+    WEB <-->|"POST /_aether/rpc/Todos/*"| SRV
+    MOB <-->|"POST /_aether/rpc/Todos/*"| SRV
 ```
 
 ---
@@ -43,16 +45,27 @@ flowchart LR
 
 | Endpoint | Signature | Effects |
 |---|---|---|
-| `POST /_aether/rpc/Todos/list` | `() -> List<Todo>` | `db.read`, `net` |
-| `POST /_aether/rpc/Todos/create` | `(title: String, priority: String) -> Result<Todo, String>` | `db.write`, `net` |
-| `POST /_aether/rpc/Todos/toggle` | `(id: String) -> Result<Todo, String>` | `db.read`, `db.write`, `net` |
-| `POST /_aether/rpc/Todos/remove` | `(id: String) -> Bool` | `db.write`, `net` |
-| `POST /_aether/rpc/Todos/clear_completed` | `() -> Int` | `db.read`, `db.write`, `net` |
-| `GET /_aether/health` | Health & registered services check | — |
+| `POST /_aether/rpc/Todos/list` | `() -> Result<List<Todo>, String>` | `db.read`, `net` |
+| `POST /_aether/rpc/Todos/create` | `(id, title, priority, category) -> Result<Todo, String>` | `db.read`, `db.write`, `net` |
+| `POST /_aether/rpc/Todos/edit` | `(id, title, priority, category) -> Result<Todo, String>` | `db.read`, `db.write`, `net` |
+| `POST /_aether/rpc/Todos/set_done` | `(id, done) -> Result<Todo, String>` | `db.read`, `db.write`, `net` |
+| `POST /_aether/rpc/Todos/set_pinned` | `(id, pinned) -> Result<Todo, String>` | `db.read`, `db.write`, `net` |
+| `POST /_aether/rpc/Todos/set_archived` | `(id, archived) -> Result<Todo, String>` | `db.read`, `db.write`, `net` |
+| `GET /_aether/health` | Health & runtime status | — |
+| `GET /_aether/openapi.json` | OpenAPI 3.1 schema | — |
 
 ---
 
-## Run Immediately (No Build Required)
+## Run Immediately
+
+### Option 1 — Single Native Binary (Zero Node/Bun!)
+
+```bash
+orkalio build todo.oki --target c --out generated
+PORT=3123 ./generated/c/main
+```
+
+### Option 2 — Node / Bun Runtime (Pre-Generated)
 
 ```bash
 # Start full-stack Backend + Web UI on http://localhost:3123
@@ -61,12 +74,13 @@ bun run dev
 PORT=3123 npm start
 ```
 
-### Rebuild from `todo.ae` (with Orkalio CLI installed)
+### Check, Test & Rebuild from `todo.oki`
 
 ```bash
-orkalio check todo.ae --json
-orkalio test todo.ae --json
-orkalio build todo.ae --target all --minify --out generated
+orkalio check todo.oki --json
+orkalio test todo.oki --json
+orkalio build todo.oki --target all --minify --out generated
+orkalio deploy todo.oki --native --out deploy   # ~10 MB Alpine native container
 ```
 
 ---
@@ -75,8 +89,9 @@ orkalio build todo.ae --target all --minify --out generated
 
 ```text
 orkalio-todo/
-├── todo.ae                     # Full-stack Orkalio source (model + service + view + tests)
-├── package.json                # Zero-dependency run scripts
+├── todo.oki                    # Full-stack Orkalio source (model + service + view + 10 tests)
+├── orkalio.json                # Project manifest
+├── package.json                # Zero-dependency run & build scripts
 └── generated/
     ├── server/server.mjs       # Runnable Node/Bun HTTP + RPC server
     ├── web/                    # Reactive Web UI (index.html, app.js, styles.css)

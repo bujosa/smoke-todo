@@ -936,8 +936,8 @@ return __ae_patchNode(root, oldVNode, newVNode, 0);
 function Todo(input = {}) {
 const id = input.id;
 const title = input.title;
-const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Media";
-const category = (input.category !== undefined && input.category !== null) ? input.category : "Sin categoría";
+const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Medium";
+const category = (input.category !== undefined && input.category !== null) ? input.category : "Uncategorized";
 const done = (input.done !== undefined && input.done !== null) ? input.done : false;
 const pinned = (input.pinned !== undefined && input.pinned !== null) ? input.pinned : false;
 const archived = (input.archived !== undefined && input.archived !== null) ? input.archived : false;
@@ -1005,18 +1005,18 @@ return __ae_fail(p, __ae_errmsg(e));
 }
 }
 function priority_rank(priority) {
-if (__ae_eq(priority, "Alta")) {
+if (__ae_eq(priority, "High")) {
 return 0;
-} else if (__ae_eq(priority, "Media")) {
+} else if (__ae_eq(priority, "Medium")) {
 return 1;
 } else {
 return 2;
 }
 }
 function priority_tone(priority) {
-if (__ae_eq(priority, "Alta")) {
+if (__ae_eq(priority, "High")) {
 return "danger";
-} else if (__ae_eq(priority, "Media")) {
+} else if (__ae_eq(priority, "Medium")) {
 return "warning";
 } else {
 return "neutral";
@@ -1044,14 +1044,14 @@ return 1;
 return 0;
 }
 function compare_todos(a, b, status, order) {
-if ((!__ae_eq(status, "Archivadas"))) {
+if ((!__ae_eq(status, "Archived"))) {
 const ga = status_group(a);
 const gb = status_group(b);
 if ((!__ae_eq(ga, gb))) {
 return (ga - gb);
 }
 }
-if (__ae_eq(order, "Prioridad")) {
+if (__ae_eq(order, "Priority")) {
 const pa = priority_rank(a.priority);
 const pb = priority_rank(b.priority);
 if ((!__ae_eq(pa, pb))) {
@@ -1061,22 +1061,22 @@ return (pa - pb);
 return compare_ties(a, b);
 }
 function matches_filters(todo, status, category, query) {
-if (__ae_eq(status, "Archivadas")) {
+if (__ae_eq(status, "Archived")) {
 if ((!todo.archived)) {
 return false;
 }
-} else if (__ae_eq(status, "Pendientes")) {
+} else if (__ae_eq(status, "Pending")) {
 if ((todo.archived || todo.done)) {
 return false;
 }
-} else if (__ae_eq(status, "Completadas")) {
+} else if (__ae_eq(status, "Completed")) {
 if ((todo.archived || (!todo.done))) {
 return false;
 }
 } else if (todo.archived) {
 return false;
 }
-if (((!__ae_eq(category, "Todas las categorías")) && (!__ae_eq(todo.category, category)))) {
+if (((!__ae_eq(category, "All categories")) && (!__ae_eq(todo.category, category)))) {
 return false;
 }
 const q = query.trim().toLowerCase();
@@ -1125,30 +1125,30 @@ state.busy = false;
 state.saving = false;
 state.load_error = "";
 state.new_title = "";
-state.new_priority = "Media";
-state.new_category = "Sin categoría";
+state.new_priority = "Medium";
+state.new_category = "Uncategorized";
 state.pending_create_id = "";
 state.pending_create_title = "";
-state.pending_create_priority = "Media";
-state.pending_create_category = "Sin categoría";
+state.pending_create_priority = "Medium";
+state.pending_create_category = "Uncategorized";
 state.create_error = "";
 state.create_can_retry = false;
 state.editing_id = "";
 state.edit_title = "";
-state.edit_priority = "Media";
-state.edit_category = "Sin categoría";
+state.edit_priority = "Medium";
+state.edit_category = "Uncategorized";
 state.edit_error = "";
 state.row_error = "";
 state.row_error_id = "";
 state.undo_id = "";
-state.status_filter = "Todas";
-state.category_filter = "Todas las categorías";
+state.status_filter = "All";
+state.category_filter = "All categories";
 state.search_query = "";
-state.sort_order = "Más recientes";
+state.sort_order = "Newest";
 const derived_is_editing = () => ((!__ae_eq(state.editing_id, "")));
 const derived_summary = () => (summarize_todos(state.todos));
 const derived_visible_items = () => (visible_todos(state.todos, state.status_filter, state.category_filter, state.search_query, state.sort_order));
-const derived_has_search_or_category = () => (((len(state.search_query.trim()) > 0) || (!__ae_eq(state.category_filter, "Todas las categorías"))));
+const derived_has_search_or_category = () => (((len(state.search_query.trim()) > 0) || (!__ae_eq(state.category_filter, "All categories"))));
 const __ae_snapshotState = () => Object.fromEntries(Object.entries(state).map(([k, v]) => [k, Array.isArray(v) ? v.slice() : v]));
 const __ae_restoreState = (snap) => { Object.assign(state, snap); __ae_schedule(); };
 let __disposed = false;
@@ -1191,14 +1191,14 @@ return;
 state.busy = true; __ae_schedule();
 state.load_error = ""; __ae_schedule();
 {
-const __m_9564 = (await Todos.list());
-if (__m_9564 && __m_9564._tag === "Ok") {
-const items = __m_9564.value;
+const __m_9570 = (await Todos.list());
+if (__m_9570 && __m_9570._tag === "Ok") {
+const items = __m_9570.value;
 state.todos = items; __ae_schedule();
 state.loaded = true; __ae_schedule();
 }
-else if (__m_9564 && __m_9564._tag === "Err") {
-const msg = __m_9564.error;
+else if (__m_9570 && __m_9570._tag === "Err") {
+const msg = __m_9570.error;
 state.load_error = msg; __ae_schedule();
 state.loaded = true; __ae_schedule();
 }
@@ -1217,40 +1217,40 @@ state.create_can_retry = false; __ae_schedule();
 state.row_error = ""; __ae_schedule();
 state.row_error_id = ""; __ae_schedule();
 const same_as_pending = ((((!__ae_eq(state.pending_create_id, "")) && __ae_eq(state.new_title, state.pending_create_title)) && __ae_eq(state.new_priority, state.pending_create_priority)) && __ae_eq(state.new_category, state.pending_create_category));
-let __d_10169;
+let __d_10175;
 if (same_as_pending) {
-__d_10169 = state.pending_create_id;
+__d_10175 = state.pending_create_id;
 } else {
-__d_10169 = uid();
+__d_10175 = uid();
 }
-const req_id = __d_10169;
+const req_id = __d_10175;
 const req_title = state.new_title;
 const req_priority = state.new_priority;
 const req_category = state.new_category;
 {
-const __m_10345 = (await Todos.create(req_id, req_title, req_priority, req_category));
-if (__m_10345 && __m_10345._tag === "Ok") {
-const created = __m_10345.value;
+const __m_10351 = (await Todos.create(req_id, req_title, req_priority, req_category));
+if (__m_10351 && __m_10351._tag === "Ok") {
+const created = __m_10351.value;
 state.todos = upsert_todo(state.todos, created); __ae_schedule();
 if (((__ae_eq(state.new_title, req_title) && __ae_eq(state.new_priority, req_priority)) && __ae_eq(state.new_category, req_category))) {
 state.new_title = ""; __ae_schedule();
-state.new_priority = "Media"; __ae_schedule();
-state.new_category = "Sin categoría"; __ae_schedule();
+state.new_priority = "Medium"; __ae_schedule();
+state.new_category = "Uncategorized"; __ae_schedule();
 }
 state.pending_create_id = ""; __ae_schedule();
 state.pending_create_title = ""; __ae_schedule();
-state.pending_create_priority = "Media"; __ae_schedule();
-state.pending_create_category = "Sin categoría"; __ae_schedule();
+state.pending_create_priority = "Medium"; __ae_schedule();
+state.pending_create_category = "Uncategorized"; __ae_schedule();
 state.create_error = ""; __ae_schedule();
 state.create_can_retry = false; __ae_schedule();
 state.busy = false; __ae_schedule();
 state.saving = false; __ae_schedule();
 return ui.focus("new-title");
 }
-else if (__m_10345 && __m_10345._tag === "Err") {
-const msg = __m_10345.error;
+else if (__m_10351 && __m_10351._tag === "Err") {
+const msg = __m_10351.error;
 state.create_error = msg; __ae_schedule();
-if (__ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo.")) {
+if ((__ae_eq(msg, "Could not connect. Please try again.") || __ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo."))) {
 state.pending_create_id = req_id; __ae_schedule();
 state.pending_create_title = req_title; __ae_schedule();
 state.pending_create_priority = req_priority; __ae_schedule();
@@ -1282,29 +1282,29 @@ const req_title = state.pending_create_title;
 const req_priority = state.pending_create_priority;
 const req_category = state.pending_create_category;
 {
-const __m_11919 = (await Todos.create(req_id, req_title, req_priority, req_category));
-if (__m_11919 && __m_11919._tag === "Ok") {
-const created = __m_11919.value;
+const __m_11974 = (await Todos.create(req_id, req_title, req_priority, req_category));
+if (__m_11974 && __m_11974._tag === "Ok") {
+const created = __m_11974.value;
 state.todos = upsert_todo(state.todos, created); __ae_schedule();
 if (((__ae_eq(state.new_title, req_title) && __ae_eq(state.new_priority, req_priority)) && __ae_eq(state.new_category, req_category))) {
 state.new_title = ""; __ae_schedule();
-state.new_priority = "Media"; __ae_schedule();
-state.new_category = "Sin categoría"; __ae_schedule();
+state.new_priority = "Medium"; __ae_schedule();
+state.new_category = "Uncategorized"; __ae_schedule();
 }
 state.pending_create_id = ""; __ae_schedule();
 state.pending_create_title = ""; __ae_schedule();
-state.pending_create_priority = "Media"; __ae_schedule();
-state.pending_create_category = "Sin categoría"; __ae_schedule();
+state.pending_create_priority = "Medium"; __ae_schedule();
+state.pending_create_category = "Uncategorized"; __ae_schedule();
 state.create_error = ""; __ae_schedule();
 state.create_can_retry = false; __ae_schedule();
 state.busy = false; __ae_schedule();
 state.saving = false; __ae_schedule();
 return ui.focus("new-title");
 }
-else if (__m_11919 && __m_11919._tag === "Err") {
-const msg = __m_11919.error;
+else if (__m_11974 && __m_11974._tag === "Err") {
+const msg = __m_11974.error;
 state.create_error = msg; __ae_schedule();
-if (__ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo.")) {
+if ((__ae_eq(msg, "Could not connect. Please try again.") || __ae_eq(msg, "No se pudo conectar. Inténtalo de nuevo."))) {
 state.create_can_retry = true; __ae_schedule();
 } else {
 state.pending_create_id = ""; __ae_schedule();
@@ -1349,9 +1349,9 @@ state.saving = true; __ae_schedule();
 state.edit_error = ""; __ae_schedule();
 const target_id = state.editing_id;
 {
-const __m_13600 = (await Todos.edit(target_id, state.edit_title, state.edit_priority, state.edit_category));
-if (__m_13600 && __m_13600._tag === "Ok") {
-const updated = __m_13600.value;
+const __m_13704 = (await Todos.edit(target_id, state.edit_title, state.edit_priority, state.edit_category));
+if (__m_13704 && __m_13704._tag === "Ok") {
+const updated = __m_13704.value;
 state.todos = upsert_todo(state.todos, updated); __ae_schedule();
 state.editing_id = ""; __ae_schedule();
 state.edit_title = ""; __ae_schedule();
@@ -1365,8 +1365,8 @@ return ui.focus(`edit-${target_id}`);
 return ui.focus(`filter-${state.status_filter}`);
 }
 }
-else if (__m_13600 && __m_13600._tag === "Err") {
-const msg = __m_13600.error;
+else if (__m_13704 && __m_13704._tag === "Err") {
+const msg = __m_13704.error;
 state.edit_error = msg; __ae_schedule();
 state.busy = false; __ae_schedule();
 state.saving = false; __ae_schedule();
@@ -1383,9 +1383,9 @@ state.saving = true; __ae_schedule();
 state.row_error = ""; __ae_schedule();
 state.row_error_id = ""; __ae_schedule();
 {
-const __m_14372 = (await Todos.set_done(id, next_done));
-if (__m_14372 && __m_14372._tag === "Ok") {
-const updated = __m_14372.value;
+const __m_14476 = (await Todos.set_done(id, next_done));
+if (__m_14476 && __m_14476._tag === "Ok") {
+const updated = __m_14476.value;
 state.todos = upsert_todo(state.todos, updated); __ae_schedule();
 state.busy = false; __ae_schedule();
 state.saving = false; __ae_schedule();
@@ -1396,8 +1396,8 @@ return ui.focus(`check-${id}`);
 return ui.focus(`filter-${state.status_filter}`);
 }
 }
-else if (__m_14372 && __m_14372._tag === "Err") {
-const msg = __m_14372.error;
+else if (__m_14476 && __m_14476._tag === "Err") {
+const msg = __m_14476.error;
 state.row_error = msg; __ae_schedule();
 state.row_error_id = id; __ae_schedule();
 state.busy = false; __ae_schedule();
@@ -1415,13 +1415,13 @@ state.saving = true; __ae_schedule();
 state.row_error = ""; __ae_schedule();
 state.row_error_id = ""; __ae_schedule();
 {
-const __m_15028 = (await Todos.set_pinned(todo.id, (!todo.pinned)));
-if (__m_15028 && __m_15028._tag === "Ok") {
-const updated = __m_15028.value;
+const __m_15132 = (await Todos.set_pinned(todo.id, (!todo.pinned)));
+if (__m_15132 && __m_15132._tag === "Ok") {
+const updated = __m_15132.value;
 state.todos = upsert_todo(state.todos, updated); __ae_schedule();
 }
-else if (__m_15028 && __m_15028._tag === "Err") {
-const msg = __m_15028.error;
+else if (__m_15132 && __m_15132._tag === "Err") {
+const msg = __m_15132.error;
 state.row_error = msg; __ae_schedule();
 state.row_error_id = todo.id; __ae_schedule();
 }
@@ -1439,17 +1439,17 @@ state.saving = true; __ae_schedule();
 state.row_error = ""; __ae_schedule();
 state.row_error_id = ""; __ae_schedule();
 {
-const __m_15455 = (await Todos.set_archived(id, true));
-if (__m_15455 && __m_15455._tag === "Ok") {
-const updated = __m_15455.value;
+const __m_15559 = (await Todos.set_archived(id, true));
+if (__m_15559 && __m_15559._tag === "Ok") {
+const updated = __m_15559.value;
 state.todos = upsert_todo(state.todos, updated); __ae_schedule();
 state.undo_id = id; __ae_schedule();
 state.busy = false; __ae_schedule();
 state.saving = false; __ae_schedule();
 return ui.focus("undo-archive");
 }
-else if (__m_15455 && __m_15455._tag === "Err") {
-const msg = __m_15455.error;
+else if (__m_15559 && __m_15559._tag === "Err") {
+const msg = __m_15559.error;
 state.row_error = msg; __ae_schedule();
 state.row_error_id = id; __ae_schedule();
 state.busy = false; __ae_schedule();
@@ -1468,14 +1468,14 @@ state.row_error = ""; __ae_schedule();
 state.row_error_id = ""; __ae_schedule();
 const restore_target = state.undo_id;
 {
-const __m_15994 = (await Todos.set_archived(restore_target, false));
-if (__m_15994 && __m_15994._tag === "Ok") {
-const updated = __m_15994.value;
+const __m_16098 = (await Todos.set_archived(restore_target, false));
+if (__m_16098 && __m_16098._tag === "Ok") {
+const updated = __m_16098.value;
 state.todos = upsert_todo(state.todos, updated); __ae_schedule();
 state.undo_id = ""; __ae_schedule();
 }
-else if (__m_15994 && __m_15994._tag === "Err") {
-const msg = __m_15994.error;
+else if (__m_16098 && __m_16098._tag === "Err") {
+const msg = __m_16098.error;
 state.row_error = msg; __ae_schedule();
 state.row_error_id = ""; __ae_schedule();
 }
@@ -1496,16 +1496,16 @@ state.saving = true; __ae_schedule();
 state.row_error = ""; __ae_schedule();
 state.row_error_id = ""; __ae_schedule();
 {
-const __m_16479 = (await Todos.set_archived(id, false));
-if (__m_16479 && __m_16479._tag === "Ok") {
-const updated = __m_16479.value;
+const __m_16583 = (await Todos.set_archived(id, false));
+if (__m_16583 && __m_16583._tag === "Ok") {
+const updated = __m_16583.value;
 state.todos = upsert_todo(state.todos, updated); __ae_schedule();
 if (__ae_eq(state.undo_id, id)) {
 state.undo_id = ""; __ae_schedule();
 }
 }
-else if (__m_16479 && __m_16479._tag === "Err") {
-const msg = __m_16479.error;
+else if (__m_16583 && __m_16583._tag === "Err") {
+const msg = __m_16583.error;
 state.row_error = msg; __ae_schedule();
 state.row_error_id = id; __ae_schedule();
 }
@@ -1525,7 +1525,7 @@ if ((state.busy || derived_is_editing())) {
 return;
 }
 state.search_query = ""; __ae_schedule();
-state.category_filter = "Todas las categorías"; __ae_schedule();
+state.category_filter = "All categories"; __ae_schedule();
 }
 function renderView() {
 __aeModalClose = null;
@@ -1536,32 +1536,32 @@ const __c_0 = [];
 const __c_1 = [];
 const __c_2 = [];
 const __c_3 = [];
-__c_3.push(__ae_h("p", { className: "ae-subheading" }, [String("Aether Todo")], null));
-__c_3.push(__ae_h("h1", { className: "ae-heading" }, [String("Mis tareas")], null));
+__c_3.push(__ae_h("p", { className: "ae-subheading" }, [String("Orkalio Todo")], null));
+__c_3.push(__ae_h("h1", { className: "ae-heading" }, [String("My Tasks")], null));
 __c_2.push(__ae_h("div", { className: `ae-col`, style: `gap:${2}px;padding:${0}px` }, __c_3, null));
 const __c_6 = [];
 if (state.saving) {
-__c_6.push(__ae_h("span", { className: `ae-text${(false) ? " ae-strike" : ""}${(true) ? " ae-muted" : ""}` }, [String("Guardando…")], null));
+__c_6.push(__ae_h("span", { className: `ae-text${(false) ? " ae-strike" : ""}${(true) ? " ae-muted" : ""}` }, [String("Saving…")], null));
 }
-__c_6.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "refresh-btn", "aria-label": null, onClick: refresh_list, onKeyDown: null }, [String("Actualizar")], null));
+__c_6.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "refresh-btn", "aria-label": null, onClick: refresh_list, onKeyDown: null }, [String("Refresh")], null));
 __c_2.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("end")}` }, __c_6, null));
 __c_1.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_2, null));
 const __c_9 = [];
-{ const __pv = Number(derived_summary().completed) || 0; const __pm = Number(derived_summary().total) || 0; const __pct = __pm <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((__pv / __pm) * 100))); __c_9.push(__ae_h("div", { className: "ae-progress-wrap" }, [__ae_h("div", { className: "ae-progress-head" }, [__ae_h("span", { className: "ae-progress-label" }, [String(`${derived_summary().pending} pendientes · ${derived_summary().completed} completadas`)]), __ae_h("span", { className: "ae-progress-pct" }, [`${__pct} %`])]), __ae_h("div", { className: "ae-progress-track", role: "progressbar", "aria-label": String(`${derived_summary().pending} pendientes · ${derived_summary().completed} completadas`), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(__pct) }, [__ae_h("div", { className: "ae-progress-fill", style: `width:${__pct}%` }, [])])], null)); }
+{ const __pv = Number(derived_summary().completed) || 0; const __pm = Number(derived_summary().total) || 0; const __pct = __pm <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((__pv / __pm) * 100))); __c_9.push(__ae_h("div", { className: "ae-progress-wrap" }, [__ae_h("div", { className: "ae-progress-head" }, [__ae_h("span", { className: "ae-progress-label" }, [String(`${derived_summary().pending} pending · ${derived_summary().completed} completed`)]), __ae_h("span", { className: "ae-progress-pct" }, [`${__pct} %`])]), __ae_h("div", { className: "ae-progress-track", role: "progressbar", "aria-label": String(`${derived_summary().pending} pending · ${derived_summary().completed} completed`), "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(__pct) }, [__ae_h("div", { className: "ae-progress-fill", style: `width:${__pct}%` }, [])])], null)); }
 __c_1.push(__ae_h("div", { className: `ae-card ae-card-${"elevated"}`, style: `padding:${16}px` }, __c_9, null));
 const __c_11 = [];
 const __c_12 = [];
-__c_12.push(__ae_h("span", { className: `ae-text${(false) ? " ae-strike" : ""}${(true) ? " ae-muted" : ""}` }, [String("Nueva tarea")], null));
+__c_12.push(__ae_h("span", { className: `ae-text${(false) ? " ae-strike" : ""}${(true) ? " ae-muted" : ""}` }, [String("New task")], null));
 const __c_14 = [];
-__c_14.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.new_title, placeholder: "Escribe una nueva tarea...", "aria-label": "Título de nueva tarea", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-title", onInput: (e) => { state.new_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (submit_create)(); } } }, [], "__ae_form_15"));
-__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_priority, "aria-label": "Prioridad", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-priority", onChange: (e) => { state.new_priority = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Alta", "Media", "Baja"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_priority) }, [String(opt)])), "__ae_form_16"));
-__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_category, "aria-label": "Categoría", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-category", onChange: (e) => { state.new_category = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_category) }, [String(opt)])), "__ae_form_17"));
-__c_14.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "add-btn", "aria-label": null, onClick: submit_create, onKeyDown: null }, [String("Agregar")], null));
+__c_14.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.new_title, placeholder: "Write a new task...", "aria-label": "New task title", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-title", onInput: (e) => { state.new_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (submit_create)(); } } }, [], "__ae_form_15"));
+__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_priority, "aria-label": "Priority", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-priority", onChange: (e) => { state.new_priority = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["High", "Medium", "Low"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_priority) }, [String(opt)])), "__ae_form_16"));
+__c_14.push(__ae_h("select", { className: "ae-select", value: state.new_category, "aria-label": "Category", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "new-category", onChange: (e) => { state.new_category = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Uncategorized", "Work", "Personal", "Study"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.new_category) }, [String(opt)])), "__ae_form_17"));
+__c_14.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "add-btn", "aria-label": null, onClick: submit_create, onKeyDown: null }, [String("Add")], null));
 __c_12.push(__ae_h("div", { className: `ae-row ae-row-compact-${"stack"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_14, null));
 if ((!__ae_eq(state.create_error, ""))) {
 const __c_19 = [];
 if (state.create_can_retry) {
-__c_19.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: retry_create, onKeyDown: null }, [String("Reintentar")], null));
+__c_19.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: retry_create, onKeyDown: null }, [String("Retry")], null));
 }
 __c_12.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String(state.create_error)]), ...(Array.isArray(__c_19) && __c_19.length ? [__ae_h("div", { className: "ae-banner-actions" }, __c_19)] : [])], null));
 }
@@ -1570,21 +1570,21 @@ __c_1.push(__ae_h("div", { className: `ae-card ae-card-${"elevated"}`, style: `p
 const __c_21 = [];
 const __c_22 = [];
 const __c_23 = [];
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Todas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Todas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Todas", "aria-label": null, onClick: async () => ((await set_status_filter("Todas"))), onKeyDown: null }, [String("Todas")], null));
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Pendientes")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Pendientes"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Pendientes", "aria-label": null, onClick: async () => ((await set_status_filter("Pendientes"))), onKeyDown: null }, [String("Pendientes")], null));
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Completadas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Completadas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Completadas", "aria-label": null, onClick: async () => ((await set_status_filter("Completadas"))), onKeyDown: null }, [String("Completadas")], null));
-__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Archivadas")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Archivadas"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Archivadas", "aria-label": null, onClick: async () => ((await set_status_filter("Archivadas"))), onKeyDown: null }, [String("Archivadas")], null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "All")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "All"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-All", "aria-label": null, onClick: async () => ((await set_status_filter("All"))), onKeyDown: null }, [String("All")], null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Pending")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Pending"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Pending", "aria-label": null, onClick: async () => ((await set_status_filter("Pending"))), onKeyDown: null }, [String("Pending")], null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Completed")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Completed"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Completed", "aria-label": null, onClick: async () => ((await set_status_filter("Completed"))), onKeyDown: null }, [String("Completed")], null));
+__c_23.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(__ae_eq(state.status_filter, "Archived")) ? " ae-btn-active" : ""}`, "aria-pressed": String(Boolean(__ae_eq(state.status_filter, "Archived"))), disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-Archived", "aria-label": null, onClick: async () => ((await set_status_filter("Archived"))), onKeyDown: null }, [String("Archived")], null));
 __c_22.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${6}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("start")}` }, __c_23, null));
 const __c_28 = [];
-__c_28.push(__ae_h("select", { className: "ae-select", value: state.category_filter, "aria-label": "Filtrar por categoría", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-category", onChange: (e) => { state.category_filter = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Todas las categorías", "Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.category_filter) }, [String(opt)])), "__ae_form_29"));
-__c_28.push(__ae_h("select", { className: "ae-select", value: state.sort_order, "aria-label": "Ordenar tareas", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "sort-order", onChange: (e) => { state.sort_order = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Más recientes", "Prioridad"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.sort_order) }, [String(opt)])), "__ae_form_30"));
-__c_28.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.search_query, placeholder: "Buscar...", "aria-label": "Buscar tareas", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "search-input", onInput: (e) => { state.search_query = e.target.value; __ae_schedule(); }, onKeyDown: null }, [], "__ae_form_31"));
+__c_28.push(__ae_h("select", { className: "ae-select", value: state.category_filter, "aria-label": "Filter by category", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "filter-category", onChange: (e) => { state.category_filter = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["All categories", "Uncategorized", "Work", "Personal", "Study"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.category_filter) }, [String(opt)])), "__ae_form_29"));
+__c_28.push(__ae_h("select", { className: "ae-select", value: state.sort_order, "aria-label": "Sort tasks", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "sort-order", onChange: (e) => { state.sort_order = e.target.value; __ae_schedule(); }, onKeyDown: null }, (["Newest", "Priority"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.sort_order) }, [String(opt)])), "__ae_form_30"));
+__c_28.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.search_query, placeholder: "Search...", "aria-label": "Search tasks", disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "search-input", onInput: (e) => { state.search_query = e.target.value; __ae_schedule(); }, onKeyDown: null }, [], "__ae_form_31"));
 __c_22.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("start")}` }, __c_28, null));
 __c_21.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_22, null));
 __c_1.push(__ae_h("div", { className: `ae-col`, style: `gap:${10}px;padding:${0}px` }, __c_21, null));
 if ((!__ae_eq(state.load_error, ""))) {
 const __c_32 = [];
-__c_32.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: refresh_list, onKeyDown: null }, [String("Reintentar")], null));
+__c_32.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: refresh_list, onKeyDown: null }, [String("Retry")], null));
 __c_1.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String(state.load_error)]), ...(Array.isArray(__c_32) && __c_32.length ? [__ae_h("div", { className: "ae-banner-actions" }, __c_32)] : [])], null));
 }
 if (((!__ae_eq(state.row_error, "")) && (__ae_eq(state.row_error_id, "") || (!derived_visible_items().some((t) => (__ae_eq(t.id, state.row_error_id))))))) {
@@ -1592,29 +1592,29 @@ __c_1.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_
 }
 if ((!__ae_eq(state.undo_id, ""))) {
 const __c_35 = [];
-__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "undo-archive", "aria-label": null, onClick: undo_archive, onKeyDown: null }, [String("Deshacer")], null));
-__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, "aria-label": null, onClick: dismiss_undo, onKeyDown: null }, [String("Descartar")], null));
-__c_1.push(__ae_h("div", { className: `ae-banner ae-banner-${"info"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String("Tarea archivada")]), ...(Array.isArray(__c_35) && __c_35.length ? [__ae_h("div", { className: "ae-banner-actions" }, __c_35)] : [])], null));
+__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": "undo-archive", "aria-label": null, onClick: undo_archive, onKeyDown: null }, [String("Undo")], null));
+__c_35.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, "aria-label": null, onClick: dismiss_undo, onKeyDown: null }, [String("Dismiss")], null));
+__c_1.push(__ae_h("div", { className: `ae-banner ae-banner-${"info"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String("Task archived")]), ...(Array.isArray(__c_35) && __c_35.length ? [__ae_h("div", { className: "ae-banner-actions" }, __c_35)] : [])], null));
 }
 if ((((!state.loaded) && __ae_eq(len(state.todos), 0)) && __ae_eq(state.load_error, ""))) {
-__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("Cargando tareas…")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Conectando con el servidor")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
+__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("Loading tasks…")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Connecting to server")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
 } else {
 if (__ae_eq(len(derived_visible_items()), 0)) {
 if (derived_has_search_or_category()) {
 const __c_39 = [];
-__c_39.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, "aria-label": null, onClick: clear_search_and_category, onKeyDown: null }, [String("Limpiar búsqueda y categoría")], null));
-__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No hay coincidencias")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Ninguna tarea coincide con tu búsqueda o categoría actual")]), ...(Array.isArray(__c_39) && __c_39.length ? [__ae_h("div", { className: "ae-empty-actions" }, __c_39)] : [])], null));
+__c_39.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": null, "aria-label": null, onClick: clear_search_and_category, onKeyDown: null }, [String("Clear search & category")], null));
+__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No matches")]), __ae_h("div", { className: "ae-empty-sub" }, [String("No tasks match your current search or category filter")]), ...(Array.isArray(__c_39) && __c_39.length ? [__ae_h("div", { className: "ae-empty-actions" }, __c_39)] : [])], null));
 } else {
-if (__ae_eq(state.status_filter, "Archivadas")) {
-__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No hay tareas archivadas")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Las tareas que archives aparecerán aquí para restaurarlas")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
+if (__ae_eq(state.status_filter, "Archived")) {
+__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No archived tasks")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Tasks you archive will appear here so you can restore them anytime")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
 } else {
-if (__ae_eq(state.status_filter, "Completadas")) {
-__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No hay tareas completadas")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Marca una casilla para completar tu primera tarea")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
+if (__ae_eq(state.status_filter, "Completed")) {
+__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No completed tasks")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Check off a task to complete your first item")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
 } else {
-if ((__ae_eq(state.status_filter, "Pendientes") && (len(state.todos) > 0))) {
-__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No hay tareas pendientes")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Todas tus tareas activas están completadas")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
+if ((__ae_eq(state.status_filter, "Pending") && (len(state.todos) > 0))) {
+__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("All caught up")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Every active task is completed")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
 } else {
-__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("Sin tareas")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Agrega una tarea para empezar")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
+__c_1.push(__ae_h("div", { className: "ae-empty" }, [__ae_h("div", { className: "ae-empty-title" }, [String("No tasks yet")]), __ae_h("div", { className: "ae-empty-sub" }, [String("Add a task above to get started")]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-empty-actions" }, [])] : [])], null));
 }
 }
 }
@@ -1628,16 +1628,16 @@ const __c_47 = [];
 if (__ae_eq(state.editing_id, todo.id)) {
 const __c_48 = [];
 const __c_49 = [];
-__c_49.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.edit_title, placeholder: "Título de la tarea", "aria-label": "Editar título", disabled: Boolean(state.busy), "data-ae-id": "edit-title", onInput: (e) => { state.edit_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (save_edit)(); } else if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [], JSON.stringify(["__ae_form_50", __fk_46])));
-__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_priority, "aria-label": "Editar prioridad", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_priority = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["Alta", "Media", "Baja"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_priority) }, [String(opt)])), JSON.stringify(["__ae_form_51", __fk_46])));
-__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_category, "aria-label": "Editar categoría", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_category = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["Sin categoría", "Trabajo", "Personal", "Estudio"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_category) }, [String(opt)])), JSON.stringify(["__ae_form_52", __fk_46])));
+__c_49.push(__ae_h("input", { type: ("text" || "text"), className: (true) ? "ae-input ae-input-grow" : "ae-input", value: state.edit_title, placeholder: "Task title", "aria-label": "Edit title", disabled: Boolean(state.busy), "data-ae-id": "edit-title", onInput: (e) => { state.edit_title = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); (save_edit)(); } else if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [], JSON.stringify(["__ae_form_50", __fk_46])));
+__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_priority, "aria-label": "Edit priority", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_priority = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["High", "Medium", "Low"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_priority) }, [String(opt)])), JSON.stringify(["__ae_form_51", __fk_46])));
+__c_49.push(__ae_h("select", { className: "ae-select", value: state.edit_category, "aria-label": "Edit category", disabled: Boolean(state.busy), "data-ae-id": null, onChange: (e) => { state.edit_category = e.target.value; __ae_schedule(); }, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, (["Uncategorized", "Work", "Personal", "Study"]).map((opt) => __ae_h("option", { value: String(opt), selected: String(opt) === String(state.edit_category) }, [String(opt)])), JSON.stringify(["__ae_form_52", __fk_46])));
 __c_48.push(__ae_h("div", { className: `ae-row ae-row-compact-${"stack"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_49, null));
 if ((!__ae_eq(state.edit_error, ""))) {
 __c_48.push(__ae_h("div", { className: `ae-banner ae-banner-${"error"}` }, [__ae_h("span", { className: "ae-banner-msg", role: "status", "aria-live": "polite" }, [String(state.edit_error)]), ...(Array.isArray([]) && [].length ? [__ae_h("div", { className: "ae-banner-actions" }, [])] : [])], null));
 }
 const __c_54 = [];
-__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: save_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Guardar")], null));
-__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: cancel_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Cancelar")], null));
+__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"primary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: save_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Save")], null));
+__c_54.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"secondary"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean(state.busy), "data-ae-id": null, "aria-label": null, onClick: cancel_edit, onKeyDown: (e) => { if (e.key === "Escape") { e.preventDefault(); (cancel_edit)(); } } }, [String("Cancel")], null));
 __c_48.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${8}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("end")}` }, __c_54, null));
 __c_47.push(__ae_h("div", { className: `ae-col`, style: `gap:${10}px;padding:${0}px` }, __c_48, null));
 } else {
@@ -1645,13 +1645,13 @@ const __c_57 = [];
 const __c_58 = [];
 const __c_59 = [];
 if ((!todo.archived)) {
-__c_59.push(__ae_h("input", { type: "checkbox", className: "ae-checkbox", checked: Boolean(todo.done), "aria-label": `Completar ${todo.title}`, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `check-${todo.id}`, onChange: (e) => { const __next = Boolean(e.target.checked); e.target.checked = Boolean(todo.done); (async (checked) => ((await change_done(todo.id, checked))))(__next); } }, [], JSON.stringify(["__ae_form_60", __fk_46])));
+__c_59.push(__ae_h("input", { type: "checkbox", className: "ae-checkbox", checked: Boolean(todo.done), "aria-label": `Complete ${todo.title}`, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `check-${todo.id}`, onChange: (e) => { const __next = Boolean(e.target.checked); e.target.checked = Boolean(todo.done); (async (checked) => ((await change_done(todo.id, checked))))(__next); } }, [], JSON.stringify(["__ae_form_60", __fk_46])));
 }
 const __c_61 = [];
 __c_61.push(__ae_h("span", { className: `ae-text${(todo.done) ? " ae-strike" : ""}${(false) ? " ae-muted" : ""}` }, [String(todo.title)], null));
 const __c_63 = [];
 if (((todo.pinned && (!todo.done)) && (!todo.archived))) {
-__c_63.push(__ae_h("span", { className: `ae-badge ae-badge-${"accent"}`, "data-ae-id": null }, [String("Fijada")], null));
+__c_63.push(__ae_h("span", { className: `ae-badge ae-badge-${"accent"}`, "data-ae-id": null }, [String("Pinned")], null));
 }
 __c_63.push(__ae_h("span", { className: `ae-badge ae-badge-${priority_tone(todo.priority)}`, "data-ae-id": null }, [String(todo.priority)], null));
 __c_63.push(__ae_h("span", { className: `ae-badge ae-badge-${"neutral"}`, "data-ae-id": null }, [String(todo.category)], null));
@@ -1660,17 +1660,17 @@ __c_59.push(__ae_h("div", { className: `ae-col`, style: `gap:${4}px;padding:${0}
 __c_58.push(__ae_h("div", { className: `ae-row ae-row-compact-${"keep"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("start")}` }, __c_59, null));
 const __c_67 = [];
 if (todo.archived) {
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `restore-${todo.id}`, "aria-label": null, onClick: async () => ((await restore_todo(todo.id))), onKeyDown: null }, [String("Restaurar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `restore-${todo.id}`, "aria-label": null, onClick: async () => ((await restore_todo(todo.id))), onKeyDown: null }, [String("Restore")], null));
 } else {
 if ((!todo.done)) {
 if (todo.pinned) {
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, "aria-label": null, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Desfijar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, "aria-label": null, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Unpin")], null));
 } else {
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, "aria-label": null, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Fijar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `pin-${todo.id}`, "aria-label": null, onClick: async () => ((await toggle_pin(todo))), onKeyDown: null }, [String("Pin")], null));
 }
 }
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `edit-${todo.id}`, "aria-label": null, onClick: async () => ((await start_edit(todo))), onKeyDown: null }, [String("Editar")], null));
-__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `archive-${todo.id}`, "aria-label": null, onClick: async () => ((await archive_todo(todo.id))), onKeyDown: null }, [String("Archivar")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `edit-${todo.id}`, "aria-label": null, onClick: async () => ((await start_edit(todo))), onKeyDown: null }, [String("Edit")], null));
+__c_67.push(__ae_h("button", { type: "button", className: `ae-btn ae-btn-${"ghost"} ae-btn-size-${"md"}${(false) ? " ae-btn-active" : ""}`, "aria-pressed": null, disabled: Boolean((state.busy || derived_is_editing())), "data-ae-id": `archive-${todo.id}`, "aria-label": null, onClick: async () => ((await archive_todo(todo.id))), onKeyDown: null }, [String("Archive")], null));
 }
 __c_58.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${4}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("end")}` }, __c_67, null));
 __c_57.push(__ae_h("div", { className: `ae-row ae-row-compact-${"wrap"}`, style: `gap:${12}px;align-items:${"center"};justify-content:${(v => v === "between" ? "space-between" : v === "end" ? "flex-end" : v === "center" ? "center" : "flex-start")("between")}` }, __c_58, null));
@@ -1685,7 +1685,7 @@ __c_1.push(__ae_h("div", { className: `ae-card ae-card-${"list"}`, style: `paddi
 }
 }
 __c_0.push(__ae_h("div", { className: `ae-col`, style: `gap:${16}px;padding:${0}px` }, __c_1, null));
-if (typeof document !== "undefined") document.title = String("Mis tareas — Aether Todo");
+if (typeof document !== "undefined") document.title = String("My Tasks — Orkalio Todo");
 __children.push(__ae_h("main", { className: `ae-page ae-page-${__pageTheme_0}` }, __c_0, null));
 for (const __ck of Array.from(__compStates.keys())) {
 if (!__compCtx.active.has(__ck)) {
