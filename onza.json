@@ -1,0 +1,5 @@
+{
+  "name": "onza-todo",
+  "entry": "todo.oz",
+  "target": "all"
+}

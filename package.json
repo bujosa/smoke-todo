@@ -1,17 +1,17 @@
 {
-  "name": "orkalio-todo",
+  "name": "onza-todo",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Full-stack Todo App (Single-Binary Native C11 / Node / Bun + Web + Mobile) compiled from one Orkalio (.oki) file",
+  "description": "Full-stack Todo App (Single-Binary Native C11 / Node / Bun + Web + Mobile) compiled from one Onza (.oz) file",
   "scripts": {
     "start": "node generated/server/server.mjs",
     "dev": "PORT=3123 bun generated/server/server.mjs",
-    "build": "orkalio build todo.oki --target all --minify --out generated",
-    "build:native": "orkalio build todo.oki --target c --out generated",
+    "build": "onza build todo.oz --target all --minify --out generated",
+    "build:native": "onza build todo.oz --target c --out generated",
     "start:native": "PORT=3123 ./generated/c/main",
-    "check": "orkalio check todo.oki --json",
-    "test": "orkalio test todo.oki --json",
-    "outline": "orkalio outline todo.oki --json"
+    "check": "onza check todo.oz --json",
+    "test": "onza test todo.oz --json",
+    "outline": "onza outline todo.oz --json"
   }
 }

@@ -1,5 +1,5 @@
-// Orkalio Todo — Full-Stack Reference App (R1–R10 Specification)
-// Compiles from ONE .oki file to:
+// Onza Todo — Full-Stack Reference App (R1–R10 Specification)
+// Compiles from ONE .oz file to:
 //   - Single-binary Native C11 Server + Embedded Web SPA + SQLite WAL (`--target c`)
 //   - Node/Bun Server + Reactive Web DOM + React Native / Expo Mobile (`--target all`)
 
@@ -685,11 +685,11 @@ view TodoApp() uses [ui, net] {
   }
 
   render {
-    Page(title: "My Tasks — Orkalio Todo", theme: "focus") {
+    Page(title: "My Tasks — Onza Todo", theme: "focus") {
       Column(gap: 16, padding: 0) {
         Row(gap: 12, align: "center", justify: "between", compact: "keep") {
           Column(gap: 2, padding: 0) {
-            Subheading("Orkalio Todo")
+            Subheading("Onza Todo")
             Heading("My Tasks")
           }
           Row(gap: 8, align: "center", justify: "end", compact: "keep") {

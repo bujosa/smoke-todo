@@ -1,4057 +1,500 @@
-import __aeNodeHttp from "node:http";
-import { EventEmitter as __AeEventEmitter } from "node:events";
-import __aeNodeFs from "node:fs";
-import __aeNodeZlib from "node:zlib";
-import path from "node:path";
-import crypto from "node:crypto";
-import { AsyncLocalStorage } from "node:async_hooks";
-import { fileURLToPath } from "node:url";
-for (const __k of Object.keys(process.env)) {
-const __old = "AETHER_" + __k.slice(8);
-if (__k.startsWith("ORKALIO_") && process.env[__old] === undefined) process.env[__old] = process.env[__k];
-}
-function ok(value) { return { _tag: "Ok", value }; }
-function err(error) { return { _tag: "Err", error }; }
-function some(value) { return { _tag: "Some", value }; }
-const None = { _tag: "None" };
-function none() { return None; }
-function Ok(value) { return ok(value); }
-function Err(error) { return err(error); }
-function Some(value) { return some(value); }
-function __ae_to_string(v) {
-return v != null && typeof v === "object" && typeof v._tag === "string" ? v._tag : String(v);
-}
-function __ae_is_ok(v) { return Boolean(v && v._tag === "Ok"); }
-function __ae_is_err(v) { return Boolean(v && v._tag === "Err"); }
-function __ae_is_some(v) { return Boolean(v && v._tag === "Some"); }
-function __ae_is_none(v) { return Boolean(v && v._tag === "None"); }
-class __ae$Panic extends Error {}
-function __ae_unwrap(v) {
-if (v && (v._tag === "Ok" || v._tag === "Some")) return v.value;
-throw new __ae$Panic("unwrap failed: the value is " + __ae_show(v, true));
-}
-function __ae_unwrap_or(v, fallback) {
-if (v && (v._tag === "Ok" || v._tag === "Some")) return v.value;
-return fallback;
-}
-function __ae_is_empty(v) { return __ae_len(v) === 0; }
-function __ae_first(arr) { return Array.isArray(arr) && arr.length > 0 ? some(arr[0]) : None; }
-function __ae_last(arr) { return Array.isArray(arr) && arr.length > 0 ? some(arr[arr.length - 1]) : None; }
-function __ae_map_get(m, k) {
-return (m && typeof m === "object" && Object.prototype.hasOwnProperty.call(m, k)) ? some(m[k]) : None;
-}
-function __ae_map_has(m, k) {
-return Boolean(m && typeof m === "object" && Object.prototype.hasOwnProperty.call(m, k));
-}
-function __ae_try(v) {
-if (v && (v._tag === "Ok" || v._tag === "Some")) return v.value;
-throw { __aeBail: true, v };
-}
-function __ae_ok_or(v, e) {
-return (v && v._tag === "Some") ? ok(v.value) : err(e);
-}
-function __ae_eq(a, b) {
-if (a === b) return true;
-if (a == null || b == null || typeof a !== "object" || typeof b !== "object") return false;
-if (Array.isArray(a) || Array.isArray(b)) {
-if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-for (let i = 0; i < a.length; i++) {
-if (!__ae_eq(a[i], b[i])) return false;
-}
-return true;
-}
-const ka = Object.keys(a);
-const kb = Object.keys(b);
-if (ka.length !== kb.length) return false;
-for (const k of ka) {
-if (!Object.prototype.hasOwnProperty.call(b, k) || !__ae_eq(a[k], b[k])) return false;
-}
-return true;
-}
-function __ae_includes(col, item) {
-if (typeof col === "string") return col.includes(item);
-if (Array.isArray(col)) return col.some((x) => __ae_eq(x, item));
-return false;
-}
-function __ae_len(v) {
-if (typeof v === "string" || Array.isArray(v)) return v.length;
-if (v && typeof v === "object") return Object.keys(v).length;
-return 0;
-}
-function len(v) { return __ae_len(v); }
-function uid() {
-const c = typeof crypto !== "undefined" ? crypto : undefined;
-if (c && typeof c.randomBytes === "function") return c.randomBytes(8).toString("hex");
-if (c && typeof c.getRandomValues === "function") {
-const bytes = new Uint8Array(8);
-c.getRandomValues(bytes);
-let out = "";
-for (const b of bytes) out += b.toString(16).padStart(2, "0");
-return out;
-}
-let out = "";
-for (let i = 0; i < 16; i++) out += Math.floor(Math.random() * 16).toString(16);
-return out;
-}
-function now() { return Date.now(); }
-function __ae_show(v, nested) {
-if (typeof v === "string") return nested ? JSON.stringify(v) : v;
-if (v === null || v === undefined) return "none";
-if (typeof v === "function") return "<fn>";
-if (typeof v !== "object") return String(v);
-if (Array.isArray(v)) return "[" + v.map((x) => __ae_show(x, true)).join(", ") + "]";
-const proto = Object.getPrototypeOf(v);
-if (proto !== Object.prototype && proto !== null) return null;
-if (typeof v._tag === "string") {
-if (v._tag === "None") return "none";
-if (v._tag === "Ok") return "ok(" + __ae_show(v.value, true) + ")";
-if (v._tag === "Err") return "err(" + __ae_show(v.error, true) + ")";
-if (v._tag === "Some") return "some(" + __ae_show(v.value, true) + ")";
-return "value" in v ? v._tag + "(" + __ae_show(v.value, true) + ")" : v._tag;
-}
-const fields = Object.keys(v).map((k) => {
-const shown = __ae_show(v[k], true);
-return (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : JSON.stringify(k)) + ": " + (shown === null ? String(v[k]) : shown);
-});
-return "{" + fields.join(", ") + "}";
-}
-function __ae_text(v) {
-const shown = __ae_show(v, false);
-return shown === null ? String(v) : shown;
-}
-function __ae_assert_eq(left, right, equal, label) {
-if (__ae_eq(left, right) === equal) return;
-const show = (v) => { const s = __ae_show(v, true); return s === null ? String(v) : s; };
-throw new __ae$Panic(label + "\n  left:  " + show(left) + "\n  right: " + show(right));
-}
-function print(...args) {
-console.log(...args.map((a) => {
-const shown = __ae_show(a, false);
-return shown === null ? a : shown;
-}));
-}
-function floor(n) { return Math.floor(Number(n)); }
-function ceil(n) { return Math.ceil(Number(n)); }
-function round(n) { return Math.round(Number(n)); }
-function min(...a) { return Math.min(...a); }
-function max(...a) { return Math.max(...a); }
-function abs(n) { return Math.abs(Number(n)); }
-function __ae_range(start, end, inclusive) {
-const s = Math.trunc(Number(start) || 0);
-const e = Math.trunc(Number(end) || 0);
-const len = inclusive ? (e - s + 1) : (e - s);
-if (len <= 0) return [];
-return Array.from({ length: len }, (_, i) => s + i);
-}
-function __ae_find(arr, pred) {
-if (!Array.isArray(arr)) return None;
-for (let i = 0; i < arr.length; i++) {
-if (pred(arr[i], i)) return some(arr[i]);
-}
-return None;
-}
-function __ae_reduce(arr, a, b) {
-if (!Array.isArray(arr)) return a;
-if (typeof b === "function") return arr.reduce(b, a);
-if (typeof a === "function") return b === undefined ? arr.reduce(a) : arr.reduce(a, b);
-return a;
-}
-function __ae_sum(arr) {
-if (!Array.isArray(arr)) return 0;
-let total = 0;
-for (const x of arr) total += Number(x) || 0;
-return total;
-}
-function __ae_unique(arr) {
-if (!Array.isArray(arr)) return [];
-const out = [];
-for (const x of arr) {
-if (!out.some((y) => __ae_eq(y, x))) out.push(x);
-}
-return out;
-}
-function __ae_parse_int(s) {
-const t = String(s ?? "").trim();
-if (!/^-?\d+$/.test(t)) return None;
-const n = Number(t);
-return Number.isSafeInteger(n) ? some(n) : None;
-}
-function __ae_parse_float(s) {
-const t = String(s ?? "").trim();
-if (!t) return None;
-const n = Number(t);
-return Number.isFinite(n) ? some(n) : None;
-}
-function __ae_map_set(m, k, v) {
-if (m && typeof m === "object") m[String(k)] = v;
-}
-function __ae_map_remove(m, k) {
-if (!m || typeof m !== "object") return false;
-const key = String(k);
-if (!Object.prototype.hasOwnProperty.call(m, key)) return false;
-delete m[key];
-return true;
-}
-let __ae_taskContext;
-const time = {
-wait(ms) {
-return new Promise((resolve, reject) => {
-const signal = __ae_taskContext?.getStore();
-const timer = setTimeout(() => {
-signal?.removeEventListener("abort", cancel);
-resolve();
-}, Math.max(0, Number(ms) || 0));
-function cancel() {
-clearTimeout(timer);
-reject(new Error("Task cancelled"));
-}
-if (signal?.aborted) cancel();
-else signal?.addEventListener("abort", cancel, {once:true});
-});
-},
-now() { return Date.now(); },
-iso() { return new Date().toISOString(); },
-};
-const log = {
-info: (...a) => console.log("[aether]", ...a),
-warn: (...a) => console.warn("[aether]", ...a),
-error: (...a) => console.error("[aether]", ...a),
-};
-const rand = {
-float() {
-const c = typeof crypto !== "undefined" ? crypto : undefined;
-if (c && typeof c.randomBytes === "function") {
-return c.randomBytes(4).readUInt32BE(0) / 0x100000000;
-}
-if (c && typeof c.getRandomValues === "function") {
-const a = new Uint32Array(1);
-c.getRandomValues(a);
-return a[0] / 0x100000000;
-}
-return Math.random();
-},
-int(minVal, maxVal) {
-const lo = Math.ceil(Number(minVal));
-const hi = Math.floor(Number(maxVal));
-if (hi <= lo) return lo;
-return lo + Math.floor(this.float() * (hi - lo + 1));
-},
-bool() { return this.float() >= 0.5; },
-uuid() {
-const c = typeof crypto !== "undefined" ? crypto : undefined;
-if (c && typeof c.randomUUID === "function") return c.randomUUID();
-const h = uid() + uid();
-return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
-},
-pick(list) {
-if (!Array.isArray(list) || list.length === 0) return None;
-return some(list[Math.floor(this.float() * list.length)]);
-},
-};
-const math = {
-sin(x) { return Math.sin(Number(x)); },
-cos(x) { return Math.cos(Number(x)); },
-sqrt(x) { return Math.sqrt(Number(x)); },
-atan2(y, x) { return Math.atan2(Number(y), Number(x)); },
-pi() { return Math.PI; },
-lerp(a, b, t) {
-const from = Number(a), to = Number(b), at = Number(t);
-return at === 1 ? to : from + (to - from) * at;
-},
-};
-const physics = {
-fall(y0, vy, g, t) {
-const at = Number(t);
-return Number(y0) + Number(vy) * at + 0.5 * Number(g) * at * at;
-},
-bounce(y0, vy, g, floor, restitution, t) {
-const ground = Number(floor), a = Math.abs(Number(g)), at = Math.max(0, Number(t));
-const e = Math.min(1, Math.max(0, Number(restitution)));
-const down = Number(g) > 0 || (Number(g) === 0 && ground >= Number(y0)) ? 1 : -1;
-const h0 = Math.max(0, (ground - Number(y0)) * down), u = -Number(vy) * down;
-const place = h => ground - down * Math.max(0, h);
-if (a === 0) {
-if (!(u < 0) || at * -u <= h0) return place(h0 + u * at);
-return place(e * (at * -u - h0));
-}
-const impact = Math.sqrt(u * u + 2 * a * h0), first = (u + impact) / a;
-if (!(at > first)) return place(h0 + u * at - 0.5 * a * at * at);
-let rest = at - first, speed = e * impact, flight = 2 * speed / a;
-if (!(flight > 0)) return ground;
-if (e === 1) rest %= flight;
-for (let i = 0; i < 256 && rest > flight; i++) {
-rest -= flight;
-speed *= e;
-flight = 2 * speed / a;
-}
-if (rest > flight) {
-const left = 1 - rest * (1 - e) / flight;
-if (!(left > 0)) return ground;
-const done = Math.pow(e, Math.floor(Math.log(left) / Math.log(e)));
-rest = Math.max(0, rest - flight * (1 - done) / (1 - e));
-speed *= done;
-flight = 2 * speed / a;
-while (rest > flight && flight > 0) {
-rest -= flight;
-speed *= e;
-flight = 2 * speed / a;
-}
-if (!(flight > 0)) return ground;
-}
-return place(speed * rest - 0.5 * a * rest * rest);
-},
-hit(x1, y1, r1, x2, y2, r2) {
-const dx = Number(x2) - Number(x1), dy = Number(y2) - Number(y1);
-const reach = Math.abs(Number(r1)) + Math.abs(Number(r2));
-return dx * dx + dy * dy <= reach * reach;
-},
-};
-function __ae_kind(v) {
-if (v === null) return "null";
-if (Array.isArray(v)) return "List";
-if (typeof v === "number") return Number.isInteger(v) ? "Int" : "Float";
-if (typeof v === "string") return "String";
-if (typeof v === "boolean") return "Bool";
-return typeof v;
-}
-function __ae_fail(path, msg) { throw new Error(path + ": " + msg); }
-function __ae_own(o, k) { return Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined; }
-function __ae_dec_any(v, p) { return v; }
-function __ae_dec_void(v, p) { return undefined; }
-function __ae_dec_string(v, p) {
-if (typeof v !== "string") __ae_fail(p, "expected String, got " + __ae_kind(v));
-return v;
-}
-function __ae_dec_int(v, p) {
-if (typeof v !== "number" || !Number.isInteger(v)) __ae_fail(p, "expected Int, got " + __ae_kind(v));
-return v;
-}
-function __ae_dec_float(v, p) {
-if (typeof v !== "number" || !Number.isFinite(v)) __ae_fail(p, "expected Float, got " + __ae_kind(v));
-return v;
-}
-function __ae_dec_bool(v, p) {
-if (typeof v !== "boolean") __ae_fail(p, "expected Bool, got " + __ae_kind(v));
-return v;
-}
-function __ae_dec_list(v, p, f) {
-if (!Array.isArray(v)) __ae_fail(p, "expected List, got " + __ae_kind(v));
-return v.map((x, i) => f(x, p + "[" + i + "]"));
-}
-function __ae_dec_option(v, p, f) {
-if (v === null || v === undefined) return None;
-if (typeof v === "object" && v._tag === "None") return None;
-if (typeof v === "object" && v._tag === "Some") return some(f(v.value, p));
-return some(f(v, p));
-}
-function __ae_dec_result(v, p, fo, fe) {
-if (v && typeof v === "object" && v._tag === "Ok") return ok(fo(v.value, p));
-if (v && typeof v === "object" && v._tag === "Err") return err(fe(v.error, p));
-return __ae_fail(p, "expected Result (Ok/Err), got " + __ae_kind(v));
-}
-function __ae_dec_map(v, p, f) {
-if (v === null || typeof v !== "object" || Array.isArray(v)) __ae_fail(p, "expected Map, got " + __ae_kind(v));
-const out = {};
-for (const k of Object.keys(v)) {
-if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
-out[k] = f(v[k], p + "." + k);
-}
-return out;
-}
-function __ae_dec_enum(v, p, name, units, payloads) {
-if (typeof v === "string") {
-if (units.includes(v)) return v;
-return __ae_fail(p, "'" + v + "' is not a variant of " + name);
-}
-if (v && typeof v === "object" && typeof v._tag === "string"
-&& Object.prototype.hasOwnProperty.call(payloads, v._tag)) {
-return { _tag: v._tag, value: payloads[v._tag](v.value, p + "." + v._tag) };
-}
-return __ae_fail(p, "expected " + name + ", got " + __ae_kind(v));
-}
-function __ae_dec_object(v, p, name) {
-if (v === null || typeof v !== "object" || Array.isArray(v)) {
-__ae_fail(p, "expected " + name + " object, got " + __ae_kind(v));
-}
-return v;
-}
-function __ae_errmsg(e) { return String(e && e.message ? e.message : e); }
-function __ae_json_decode(dec, text) {
-if (typeof text !== "string") return err("json.decode expects a String");
-let raw;
-try {
-raw = JSON.parse(text);
-} catch (e) {
-return err("Invalid JSON: " + __ae_errmsg(e));
-}
-try {
-return ok(dec(raw, "$"));
-} catch (e) {
-return err(__ae_errmsg(e));
-}
-}
-function __ae_extern_value(kind, raw, label, d1, d2) {
-if (kind === "result") {
-if (raw && typeof raw === "object" && raw._tag === "Err") return err(d2(raw.error, label));
-if (raw && typeof raw === "object" && raw._tag === "Ok") return ok(d1(raw.value, label));
-return ok(d1(raw, label));
-}
-if (kind === "option") {
-if (raw === null || raw === undefined) return None;
-if (typeof raw === "object" && raw._tag === "None") return None;
-if (typeof raw === "object" && raw._tag === "Some") return some(d1(raw.value, label));
-return some(d1(raw, label));
-}
-return d1(raw, label);
-}
-function __ae$requestScope(timeoutMs) {
-const group = __ae_taskContext?.getStore();
-if (group?.aborted) throw new Error("Task cancelled");
-const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-const stop = () => controller?.abort();
-group?.addEventListener("abort", stop, {once:true});
-return { controller, finish() {
-if (timer) clearTimeout(timer);
-group?.removeEventListener("abort", stop);
-if (group?.aborted) throw new Error("Task cancelled");
-} };
-}
-let __aeNetMocks = null; // null = real network; array = test mode (unmocked calls return Err)
-function __ae_net_glob(pattern, target) {
-const parts = String(pattern).split("*").map((s) => s.replace(/[.+?^${}()|[\]\\\/-]/g, "\\$&"));
-return new RegExp("^" + parts.join(".*") + "$").test(target);
-}
-async function __ae_net_request(method, url, body, opts) {
-const o = opts || {};
-const target = String(url);
-const label = "net." + method.toLowerCase();
-if (__aeNetMocks !== null) {
-for (let i = __aeNetMocks.length - 1; i >= 0; i--) {
-const m = __aeNetMocks[i];
-if ((m.method === null || m.method === method) && __ae_net_glob(m.pattern, target)) {
-if (m.status >= 200 && m.status < 300) return ok(m.body);
-return err("HTTP " + m.status + ": " + m.body.slice(0, 300));
-}
-}
-return err(label + " blocked in tests: no net.mock matches '" + target + "'");
-}
-if (typeof fetch !== "function") return err(label + ": fetch is not available in this runtime");
-const timeoutMs = Number(o.timeout_ms) > 0 ? Number(o.timeout_ms) : 10000;
-const {controller, finish} = __ae$requestScope(timeoutMs);
-try {
-const headers = {};
-if (o.headers && typeof o.headers === "object") {
-for (const k of Object.keys(o.headers)) headers[k] = String(o.headers[k]);
-}
-if (o.auth) headers["Authorization"] = String(o.auth);
-const init = { method, headers };
-if (controller) init.signal = controller.signal;
-if (method !== "GET") {
-init.body = typeof body === "string" ? body : JSON.stringify(body === undefined ? null : body);
-if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) {
-headers["Content-Type"] = o.content_type ? String(o.content_type) : "application/json";
-}
-}
-const res = await fetch(target, init);
-const text = await res.text();
-if (!res.ok) return err("HTTP " + res.status + ": " + text.slice(0, 300));
-return ok(text);
-} catch (e) {
-if (e && e.name === "AbortError") return err(label + " timed out after " + timeoutMs + "ms");
-return err("Network error: " + __ae_errmsg(e));
-} finally {
-finish();
-}
-}
-const net = {
-get(url, opts) { return __ae_net_request("GET", url, undefined, opts); },
-post(url, body, opts) { return __ae_net_request("POST", url, body, opts); },
-mock(pattern, status, body) {
-if (__aeNetMocks === null) __aeNetMocks = [];
-let method = null;
-let pat = String(pattern);
-const m = /^(GET|POST)\s+(.*)$/.exec(pat);
-if (m) { method = m[1]; pat = m[2]; }
-__aeNetMocks.push({
-method,
-pattern: pat,
-status: Number(status),
-body: typeof body === "string" ? body : JSON.stringify(body === undefined ? null : body),
-});
-},
-};
-function __ae_net_test_mode() { __aeNetMocks = []; }
-const __aeMailbox = [];
-function __ae_bindProviders() { return { ai: {}, email: {} }; }
-function __ae_db_plain(v) {
-if (v && typeof v === "object" && v._tag === "Some") return v.value;
-if (v === undefined || (v && typeof v === "object" && v._tag === "None")) return null;
-return v;
-}
-function __ae_db_is_thenable(v) {
-return Boolean(v && typeof v === "object" && typeof v.then === "function");
-}
-function createJsonDb(filePath = null) {
-let tables = new Map();
-let schema = {};
-const txStack = [];
-const txDirty = [];
-const listeners = new Set();
-function emitChange(models) {
-if (!models || models.length === 0) return;
-for (const fn of listeners) {
-try { fn(models); } catch (_) {}
-}
-}
-function recordWrite(name) {
-if (txDirty.length > 0) txDirty[txDirty.length - 1].add(String(name));
-else emitChange([String(name)]);
-}
-if (filePath && typeof __aeNodeFs !== "undefined" && __aeNodeFs.existsSync(filePath)) {
-const raw = JSON.parse(__aeNodeFs.readFileSync(filePath, "utf8"));
-for (const [k, v] of Object.entries(raw)) {
-if (Array.isArray(v)) tables.set(k, v);
-}
-}
-function cloneTables(src) {
-const copy = new Map();
-for (const [k, v] of src.entries()) copy.set(k, [...v]);
-return copy;
-}
-function persist(nextTables) {
-if (filePath && typeof __aeNodeFs !== "undefined") {
-const dir = path.dirname(filePath);
-__aeNodeFs.mkdirSync(dir, { recursive: true });
-const obj = {};
-for (const [k, v] of nextTables.entries()) obj[k] = v;
-const tmp = path.join(
-dir,
-`.${path.basename(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
-);
-try {
-__aeNodeFs.writeFileSync(tmp, JSON.stringify(obj, null, 2), "utf8");
-__aeNodeFs.renameSync(tmp, filePath);
-} catch (e) {
-try { if (__aeNodeFs.existsSync(tmp)) __aeNodeFs.unlinkSync(tmp); } catch (_) {}
-throw e;
-}
-}
-}
-function commitSnapshot(nextTables) {
-if (txStack.length === 0) persist(nextTables);
-tables = nextTables;
-}
-function table(name) {
-if (!tables.has(name)) tables.set(name, []);
-return tables.get(name);
-}
-function requireId(op, name, record) {
-if (!record || record.id === undefined || record.id === null) {
-throw new Error(`${op}("${name}") requires a record with an 'id'`);
-}
-}
-function splitFilterKey(name, k) {
-const t = schema[name];
-if (t && t.fields.some((f) => f.name === k)) return [k, "eq"];
-for (const [suf, op] of [["_contains", "contains"], ["_gte", "gte"], ["_lte", "lte"], ["_gt", "gt"], ["_lt", "lt"], ["_ne", "ne"], ["_in", "in"]]) {
-if (k.endsWith(suf) && k.length > suf.length) return [k.slice(0, -suf.length), op];
-}
-return [k, "eq"];
-}
-function isQueryOpt(name, k) {
-const t = schema[name];
-return (k === "order_by" || k === "limit" || k === "offset") && !(t && t.fields.some((f) => f.name === k));
-}
-function parseQueryOpts(name, filters, allowOrder, allowPaging) {
-let orderCol = null, orderDesc = false, limit = null, offset = null;
-const preds = [];
-const t = schema[name];
-for (const k of Object.keys(filters || {})) {
-if (isQueryOpt(name, k)) {
-const val = filters[k];
-if (k === "order_by") {
-if (!allowOrder) throw new Error(`db: 'order_by' is not supported here`);
-if (val !== undefined && val !== null && val !== "") {
-const raw = String(val);
-orderDesc = raw.startsWith("-");
-orderCol = orderDesc ? raw.slice(1) : raw;
-if (t && !t.fields.some((f) => f.name === orderCol)) {
-throw new Error(`db: model '${name}' has no field '${orderCol}' for order_by`);
-}
-}
-} else if (k === "limit") {
-if (!allowPaging) throw new Error(`db: 'limit' is only supported on db.where`);
-if (val !== undefined && val !== null) {
-if (typeof val !== "number" || !Number.isInteger(val) || val < 0) throw new Error(`db: 'limit' must be a non-negative Int`);
-limit = val;
-}
-} else if (k === "offset") {
-if (!allowPaging) throw new Error(`db: 'offset' is only supported on db.where`);
-if (val !== undefined && val !== null) {
-if (typeof val !== "number" || !Number.isInteger(val) || val < 0) throw new Error(`db: 'offset' must be a non-negative Int`);
-offset = val;
-}
-}
-continue;
-}
-const [col, op] = splitFilterKey(name, k);
-if (t && !t.fields.some((f) => f.name === col)) {
-throw new Error(`db: model '${name}' has no field '${col}'`);
-}
-preds.push([col, op, filters[k]]);
-}
-return { preds, orderCol, orderDesc, limit, offset };
-}
-function matchesPreds(row, preds) {
-for (const [col, op, rawVal] of preds) {
-const rv = __ae_db_plain(row ? row[col] : undefined);
-if (op === "eq") {
-if (!__ae_eq(rv, __ae_db_plain(rawVal))) return false;
-} else if (op === "ne") {
-if (__ae_eq(rv, __ae_db_plain(rawVal))) return false;
-} else if (op === "contains") {
-const needle = String(rawVal ?? "").toLowerCase();
-if (typeof rv !== "string" || !rv.toLowerCase().includes(needle)) return false;
-} else if (op === "in") {
-if (!Array.isArray(rawVal)) throw new Error(`db: '_in' filter on '${col}' expects a List`);
-if (!rawVal.some((item) => __ae_eq(rv, __ae_db_plain(item)))) return false;
-} else {
-const cv = __ae_db_plain(rawVal);
-if (rv === null || rv === undefined || cv === null || cv === undefined) return false;
-if (op === "gt" && !(rv > cv)) return false;
-if (op === "gte" && !(rv >= cv)) return false;
-if (op === "lt" && !(rv < cv)) return false;
-if (op === "lte" && !(rv <= cv)) return false;
-}
-}
-return true;
-}
-function applyOrderAndPaging(rows, opts) {
-let out = rows;
-if (opts.orderCol) {
-const col = opts.orderCol;
-const desc = opts.orderDesc;
-out = [...out].sort((a, b) => {
-const av = __ae_db_plain(a ? a[col] : undefined);
-const bv = __ae_db_plain(b ? b[col] : undefined);
-if (av === null && bv === null) return 0;
-if (av === null) return desc ? 1 : -1;
-if (bv === null) return desc ? -1 : 1;
-if (av < bv) return desc ? 1 : -1;
-if (av > bv) return desc ? -1 : 1;
-return 0;
-});
-}
-if (opts.offset !== null || opts.limit !== null) {
-const start = opts.offset || 0;
-out = opts.limit !== null ? out.slice(start, start + opts.limit) : out.slice(start);
-}
-return out;
-}
-function checkUnique(op, name, record, skipId) {
-const t = schema[name];
-if (!t) return;
-const rows = table(name);
-for (const f of t.fields) {
-if (!f.unique) continue;
-const v = __ae_db_plain(record[f.name]);
-if (v === null || v === undefined) continue;
-if (rows.some((r) => r && r.id !== skipId && __ae_eq(__ae_db_plain(r[f.name]), v))) {
-throw Object.assign(new Error(`${op} failed: UNIQUE constraint failed: ${name}.${f.name}`), { __aeConflict: true });
-}
-}
-}
-function checkForeignKeys(op, name, record, tablesRef) {
-const t = schema[name];
-if (!t) return;
-for (const f of t.fields) {
-if (!f.ref) continue;
-const v = __ae_db_plain(record[f.name]);
-if (v === null || v === undefined) continue;
-const parentRows = tablesRef.get(f.ref.model) || [];
-if (!parentRows.some((r) => r && r.id === v)) {
-throw new Error(`${op} failed: FOREIGN KEY constraint failed: ${name}.${f.name} -> ${f.ref.model}.id`);
-}
-}
-}
-function applyDeleteCascade(next, parentName, deletedIds, dirty) {
-if (!deletedIds || deletedIds.size === 0) return;
-for (const [childName, childDef] of Object.entries(schema)) {
-const childRows = next.get(childName);
-if (!childRows || childRows.length === 0) continue;
-for (const f of childDef.fields) {
-if (!f.ref || f.ref.model !== parentName) continue;
-const matching = childRows.filter((r) => r && deletedIds.has(__ae_db_plain(r[f.name])));
-if (matching.length === 0) continue;
-if (f.ref.onDelete === "restrict") {
-throw new Error(`db.delete failed: FOREIGN KEY constraint failed: ${childName}.${f.name} references ${parentName}`);
-} else if (f.ref.onDelete === "set_null") {
-for (const r of matching) r[f.name] = None;
-dirty.add(childName);
-} else if (f.ref.onDelete === "cascade") {
-const childIds = new Set(matching.map((r) => r.id));
-next.set(childName, childRows.filter((r) => !childIds.has(r.id)));
-dirty.add(childName);
-applyDeleteCascade(next, childName, childIds, dirty);
-}
-}
-}
-}
-return {
-driver: "json",
-__onChange(fn) {
-listeners.add(fn);
-return () => listeners.delete(fn);
-},
-__init(nextSchema) {
-schema = nextSchema || {};
-},
-all(name) {
-return [...table(name)];
-},
-find(name, id) {
-const found = table(name).find((row) => row && row.id === id);
-return found !== undefined ? some(found) : None;
-},
-exists(name, id) {
-return table(name).some((row) => row && row.id === id);
-},
-children(name, fkField, parentId) {
-return table(name).filter((row) => row && row[fkField] === parentId);
-},
-parent(name, fkId) {
-if (fkId === null || fkId === undefined || (fkId && fkId._tag === "None")) return None;
-const key = fkId && fkId._tag === "Some" ? fkId.value : fkId;
-if (key === null || key === undefined || key === "") return None;
-return this.find(name, key);
-},
-where(name, filters) {
-const opts = parseQueryOpts(name, filters, true, true);
-return applyOrderAndPaging(table(name).filter((row) => matchesPreds(row, opts.preds)), opts);
-},
-first(name, filters) {
-const opts = parseQueryOpts(name, filters, true, false);
-const list = applyOrderAndPaging(table(name).filter((row) => matchesPreds(row, opts.preds)), opts);
-return list.length > 0 ? some(list[0]) : None;
-},
-count(name, filters) {
-if (!filters) return table(name).length;
-const opts = parseQueryOpts(name, filters, false, false);
-return table(name).filter((row) => matchesPreds(row, opts.preds)).length;
-},
-search(name, query, opts) {
-const q = String(query ?? "").trim().toLowerCase();
-const o = opts || {};
-let rows = table(name).slice();
-if (q.length > 0) {
-rows = rows.filter((row) => {
-if (!row || typeof row !== "object") return false;
-for (const k of Object.keys(row)) {
-const v = __ae_db_plain(row[k]);
-if (typeof v === "string" && v.toLowerCase().includes(q)) return true;
-}
-return false;
-});
-}
-const off = o.offset != null ? Math.max(0, Number(o.offset) || 0) : 0;
-if (off > 0) rows = rows.slice(off);
-if (o.limit != null) rows = rows.slice(0, Math.max(0, Number(o.limit) || 0));
-return rows;
-},
-insert(name, record) {
-schema[name]?.validate?.(record);
-requireId("db.insert", name, record);
-if (table(name).some((row) => row && row.id === record.id)) {
-throw Object.assign(new Error(`db.insert failed: duplicate id '${record.id}' in table '${name}' (use db.upsert to replace)`), { __aeConflict: true });
-}
-checkUnique("db.insert", name, record, null);
-const next = cloneTables(tables);
-if (!next.has(name)) next.set(name, []);
-next.get(name).push(record);
-checkForeignKeys("db.insert", name, record, next);
-commitSnapshot(next);
-recordWrite(name);
-return record;
-},
-upsert(name, record) {
-schema[name]?.validate?.(record);
-requireId("db.upsert", name, record);
-checkUnique("db.upsert", name, record, record.id);
-const next = cloneTables(tables);
-if (!next.has(name)) next.set(name, []);
-const rows = next.get(name);
-const idx = rows.findIndex((row) => row && row.id === record.id);
-if (idx >= 0) rows[idx] = record;
-else rows.push(record);
-checkForeignKeys("db.upsert", name, record, next);
-commitSnapshot(next);
-recordWrite(name);
-return record;
-},
-update(name, id, record) {
-schema[name]?.validate?.(record);
-checkUnique("db.update", name, record, id);
-const next = cloneTables(tables);
-if (!next.has(name)) next.set(name, []);
-const rows = next.get(name);
-const idx = rows.findIndex((row) => row && row.id === id);
-if (idx >= 0) {
-rows[idx] = record;
-checkForeignKeys("db.update", name, record, next);
-commitSnapshot(next);
-recordWrite(name);
-}
-return record;
-},
-patch(name, id, fields) {
-schema[name]?.validate?.(fields);
-const next = cloneTables(tables);
-const rows = next.get(name);
-if (!rows) return None;
-const idx = rows.findIndex((row) => row && row.id === id);
-if (idx < 0) return None;
-const merged = { ...rows[idx], ...(fields || {}), id };
-checkUnique("db.patch", name, merged, id);
-rows[idx] = merged;
-checkForeignKeys("db.patch", name, merged, next);
-commitSnapshot(next);
-recordWrite(name);
-return some(merged);
-},
-delete(name, id) {
-const next = cloneTables(tables);
-if (!next.has(name)) return false;
-const rows = next.get(name);
-const idx = rows.findIndex((row) => row && row.id === id);
-if (idx >= 0) {
-rows.splice(idx, 1);
-const dirty = new Set();
-applyDeleteCascade(next, name, new Set([id]), dirty);
-commitSnapshot(next);
-recordWrite(name);
-for (const m of dirty) recordWrite(m);
-return true;
-}
-return false;
-},
-delete_where(name, filters) {
-const opts = parseQueryOpts(name, filters || {}, false, false);
-const next = cloneTables(tables);
-const rows = next.get(name);
-if (!rows || rows.length === 0) return 0;
-const keep = [];
-const removedIds = new Set();
-for (const r of rows) {
-if (matchesPreds(r, opts.preds)) removedIds.add(r.id);
-else keep.push(r);
-}
-if (removedIds.size === 0) return 0;
-next.set(name, keep);
-const dirty = new Set();
-applyDeleteCascade(next, name, removedIds, dirty);
-commitSnapshot(next);
-recordWrite(name);
-for (const m of dirty) recordWrite(m);
-return removedIds.size;
-},
-transaction(fn) {
-const undoJobs = __aeVolatileQueue.snapshot();
-txStack.push(tables);
-txDirty.push(new Set());
-let result;
-try {
-result = fn();
-} catch (e) {
-undoJobs();
-tables = txStack.pop();
-txDirty.pop();
-if (e && e.__aeBail === true) return e.v;
-throw e;
-}
-if (__ae_db_is_thenable(result)) {
-undoJobs();
-tables = txStack.pop();
-txDirty.pop();
-throw new Error("db.transaction callback must be synchronous");
-}
-if (result && result._tag === "Err") {
-undoJobs();
-tables = txStack.pop();
-txDirty.pop();
-return result;
-}
-const snapshot = txStack.pop();
-const dirty = txDirty.pop();
-if (txStack.length === 0) {
-try {
-persist(tables);
-} catch (e) {
-undoJobs();
-tables = snapshot;
-throw e;
-}
-if (dirty && dirty.size > 0) emitChange(Array.from(dirty));
-} else if (dirty && dirty.size > 0) {
-for (const m of dirty) txDirty[txDirty.length - 1].add(m);
-}
-return result;
-},
-reset() {
-txStack.length = 0;
-txDirty.length = 0;
-commitSnapshot(new Map());
-}
-};
-}
-function createSqliteDb(SqliteCtor, dbPath) {
-if (dbPath !== ":memory:" && typeof __aeNodeFs !== "undefined" && typeof path !== "undefined") {
-__aeNodeFs.mkdirSync(path.dirname(dbPath), { recursive: true });
-}
-const conn = new SqliteCtor(dbPath);
-try { conn.exec("PRAGMA foreign_keys = ON;"); } catch (_) {}
-if (dbPath !== ":memory:") {
-try {
-conn.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
-} catch (_) {}
-}
-const SQL_TYPE = { text: "TEXT", int: "INTEGER", bool: "INTEGER", real: "REAL", json: "TEXT" };
-let schema = {};
-let seq = 0;
-let txDepth = 0;
-const txDirty = [];
-const listeners = new Set();
-const stmtCache = new Map();
-function emitChange(models) {
-if (!models || models.length === 0) return;
-for (const fn of listeners) {
-try { fn(models); } catch (_) {}
-}
-}
-function recordWrite(name) {
-if (txDirty.length > 0) txDirty[txDirty.length - 1].add(String(name));
-else emitChange([String(name)]);
-}
-const q = (ident) => '"' + String(ident).replace(/"/g, '""') + '"';
-function prep(sql) {
-let stmt = stmtCache.get(sql);
-if (!stmt) {
-stmt = conn.prepare(sql);
-stmtCache.set(sql, stmt);
-}
-return stmt;
-}
-function tableOf(name) {
-const t = schema[String(name)];
-if (!t) throw new Error(`db: unknown table '${name}' (declare a model with an 'id' field)`);
-return t;
-}
-function enc(f, value) {
-const v = f.opt ? __ae_db_plain(value) : value;
-if (v === undefined || v === null) return null;
-switch (f.kind) {
-case "bool": return v ? 1 : 0;
-case "json": return JSON.stringify(v);
-case "int":
-case "real": return typeof v === "number" ? v : Number(v);
-default: return typeof v === "string" ? v : String(v);
-}
-}
-function dec(f, raw) {
-if (raw === null || raw === undefined) {
-if (f.opt) return None;
-return f.def ? f.def() : null;
-}
-let v;
-switch (f.kind) {
-case "bool": v = Number(raw) !== 0; break;
-case "json": v = JSON.parse(raw); break;
-case "int":
-case "real": v = Number(raw); break;
-default: v = raw;
-}
-return f.opt ? some(v) : v;
-}
-function hydrate(t, row) {
-const out = {};
-for (const f of t.fields) out[f.name] = dec(f, row[f.name]);
-return out;
-}
-function valueFor(f, record) {
-const v = record[f.name];
-return v === undefined && f.def ? f.def() : v;
-}
-function ensureIndexes(t) {
-for (const f of t.cols) {
-if (f.unique) {
-conn.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${q("uidx_" + t.name + "_" + f.name)} ON ${q(t.name)}(${q(f.name)})`);
-} else if (f.indexed) {
-const name = f.name.toLowerCase() === "seq" ? "aether_seq_field_" + t.name : "idx_" + t.name + "_" + f.name;
-conn.exec(`CREATE INDEX IF NOT EXISTS ${q(name)} ON ${q(t.name)}(${q(f.name)})`);
-}
-}
-}
-function columnDef(f) {
-let def = `${q(f.name)} ${SQL_TYPE[f.kind]}`;
-if (f.ref) {
-const act = f.ref.onDelete === "cascade" ? "CASCADE" : f.ref.onDelete === "set_null" ? "SET NULL" : "RESTRICT";
-def += ` REFERENCES ${q(f.ref.model)}(id) ON DELETE ${act}`;
-}
-return def;
-}
-function createTable(t) {
-const cols = t.cols.map((f) => ", " + columnDef(f)).join("");
-conn.exec(`CREATE TABLE IF NOT EXISTS ${q(t.name)} (id TEXT PRIMARY KEY, _seq INTEGER NOT NULL${cols})`);
-conn.exec(`CREATE INDEX IF NOT EXISTS ${q("idx_" + t.name + "_seq")} ON ${q(t.name)}(_seq)`);
-ensureIndexes(t);
-}
-function markDependentTablesDirty(parentName, visited = new Set()) {
-for (const t of Object.values(schema)) {
-if (visited.has(t.name)) continue;
-for (const f of t.cols) {
-if (f.ref && f.ref.model === parentName && (f.ref.onDelete === "cascade" || f.ref.onDelete === "set_null")) {
-visited.add(t.name);
-recordWrite(t.name);
-if (f.ref.onDelete === "cascade") markDependentTablesDirty(t.name, visited);
-break;
-}
-}
-}
-}
-function insertRow(t, record, seqVal, conflict) {
-const names = ["id", "_seq", ...t.cols.map((f) => f.name)];
-const sql = `INSERT ${conflict}INTO ${q(t.name)} (${names.map(q).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`;
-return prep(sql).run(String(record.id), seqVal, ...t.cols.map((f) => enc(f, valueFor(f, record))));
-}
-function tableExists(name) {
-return Boolean(prep("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(String(name)));
-}
-function migrateLegacy() {
-if (!tableExists("aether_records")) return;
-const rows = conn.prepare("SELECT table_name, id, seq, data FROM aether_records ORDER BY seq ASC").all();
-let moved = 0;
-for (const r of rows) {
-const t = schema[r.table_name];
-if (!t) continue;
-let rec;
-try { rec = JSON.parse(r.data); } catch (_) { continue; }
-if (!rec || typeof rec !== "object") continue;
-if (rec.id === undefined || rec.id === null) rec.id = r.id;
-insertRow(t, rec, Number(r.seq), "OR IGNORE ");
-moved++;
-}
-const backup = tableExists("aether_records_v04") ? `aether_records_v04_${Date.now()}` : "aether_records_v04";
-conn.exec("DROP INDEX IF EXISTS idx_aether_table_seq");
-conn.exec(`ALTER TABLE aether_records RENAME TO ${q(backup)}`);
-console.log(`[aether] Migrated ${moved} legacy record(s) into per-model tables (backup kept in '${backup}')`);
-}
-function migrate(nextSchema) {
-schema = {};
-for (const [name, def] of Object.entries(nextSchema || {})) {
-const fields = def.fields;
-schema[name] = {
-name,
-validate: def.validate,
-fields,
-cols: fields.filter((f) => f.name !== "id"),
-byName: new Map(fields.map((f) => [f.name, f])),
-};
-}
-stmtCache.clear();
-conn.exec("BEGIN IMMEDIATE");
-try {
-const existingTables = [];
-for (const t of Object.values(schema)) {
-const info = conn.prepare(`PRAGMA table_info(${q(t.name)})`).all();
-if (info.length === 0) createTable(t);
-else existingTables.push([t, info]);
-}
-for (const [t, info] of existingTables) {
-const existing = new Map(info.map((c) => [String(c.name), String(c.type || "").toUpperCase()]));
-if (!existing.has("id") || !existing.has("_seq")) {
-throw new Error(`table '${t.name}' already exists but was not created by Aether`);
-}
-const changed = t.cols.find((f) => existing.has(f.name) && existing.get(f.name) !== SQL_TYPE[f.kind]);
-const added = t.cols.filter((f) => !existing.has(f.name));
-const rowCount = changed || added.length
-? Number(conn.prepare(`SELECT COUNT(*) AS c FROM ${q(t.name)}`).get().c)
-: 0;
-if (changed) {
-if (rowCount > 0) {
-throw new Error(
-`field '${t.name}.${changed.name}' changed storage type from ${existing.get(changed.name)} to ${SQL_TYPE[changed.kind]} ` +
-`but table '${t.name}' has ${rowCount} row(s); migrate the data manually or restore the previous field type`
-);
-}
-conn.exec(`DROP TABLE ${q(t.name)}`);
-createTable(t);
-continue;
-}
-for (const f of added) {
-if (rowCount > 0 && !f.opt && !f.def) {
-throw new Error(
-`model '${t.name}' added required field '${f.name}' but table '${t.name}' has ${rowCount} existing row(s); ` +
-`give it a default ('${f.name}: Type = value') or make it Option<Type>`
-);
-}
-conn.exec(`ALTER TABLE ${q(t.name)} ADD COLUMN ${columnDef(f)}`);
-if (rowCount > 0 && f.def) {
-conn.prepare(`UPDATE ${q(t.name)} SET ${q(f.name)} = ? WHERE ${q(f.name)} IS NULL`).run(enc(f, f.def()));
-}
-}
-ensureIndexes(t);
-}
-migrateLegacy();
-conn.exec("COMMIT");
-} catch (e) {
-try { conn.exec("ROLLBACK"); } catch (_) {}
-throw new Error("Aether schema migration failed: " + (e && e.message ? e.message : e));
-}
-stmtCache.clear();
-seq = 0;
-for (const t of Object.values(schema)) {
-const row = conn.prepare(`SELECT COALESCE(MAX(_seq), 0) AS m FROM ${q(t.name)}`).get();
-seq = Math.max(seq, row ? Number(row.m) : 0);
-}
-}
-function splitKey(t, k) {
-if (t.byName.has(k)) return [k, "eq"];
-for (const [suf, op] of [["_contains", "contains"], ["_gte", "gte"], ["_lte", "lte"], ["_gt", "gt"], ["_lt", "lt"], ["_ne", "ne"], ["_in", "in"]]) {
-if (k.endsWith(suf) && k.length > suf.length) return [k.slice(0, -suf.length), op];
-}
-return [k, "eq"];
-}
-function buildQuery(t, filters, allowOrder, allowPaging) {
-const clauses = [];
-const params = [];
-let orderSql = " ORDER BY _seq ASC";
-let limit = null;
-let offset = null;
-for (const k of Object.keys(filters || {})) {
-if ((k === "order_by" || k === "limit" || k === "offset") && !t.byName.has(k)) {
-const val = filters[k];
-if (k === "order_by") {
-if (!allowOrder) throw new Error(`db: 'order_by' is not supported here`);
-if (val !== undefined && val !== null && val !== "") {
-const raw = String(val);
-const desc = raw.startsWith("-");
-const col = desc ? raw.slice(1) : raw;
-const f = t.byName.get(col);
-if (!f) throw new Error(`db: model '${t.name}' has no field '${col}' for order_by`);
-if (f.kind === "json") throw new Error(`db: field '${t.name}.${col}' is not a scalar column and cannot be ordered`);
-orderSql = ` ORDER BY ${q(col)} ${desc ? "DESC" : "ASC"}, _seq ASC`;
-}
-} else if (k === "limit") {
-if (!allowPaging) throw new Error(`db: 'limit' is only supported on db.where`);
-if (val !== undefined && val !== null) {
-if (typeof val !== "number" || !Number.isInteger(val) || val < 0) throw new Error(`db: 'limit' must be a non-negative Int`);
-limit = val;
-}
-} else if (k === "offset") {
-if (!allowPaging) throw new Error(`db: 'offset' is only supported on db.where`);
-if (val !== undefined && val !== null) {
-if (typeof val !== "number" || !Number.isInteger(val) || val < 0) throw new Error(`db: 'offset' must be a non-negative Int`);
-offset = val;
-}
-}
-continue;
-}
-const [col, op] = splitKey(t, k);
-const f = t.byName.get(col);
-if (!f) throw new Error(`db: model '${t.name}' has no field '${col}'`);
-if (f.kind === "json") throw new Error(`db: field '${t.name}.${col}' is not a scalar column and cannot be filtered`);
-const val = filters[k];
-if (op === "eq") {
-const raw = enc({ kind: f.kind, opt: true }, val);
-if (raw === null) clauses.push(`${q(col)} IS NULL`);
-else { clauses.push(`${q(col)} = ?`); params.push(raw); }
-} else if (op === "ne") {
-const raw = enc({ kind: f.kind, opt: true }, val);
-if (raw === null) clauses.push(`${q(col)} IS NOT NULL`);
-else { clauses.push(`(${q(col)} IS NULL OR ${q(col)} != ?)`); params.push(raw); }
-} else if (op === "contains") {
-const esc = String(val ?? "").toLowerCase().replace(/[\\%_]/g, "\\$&");
-clauses.push(`LOWER(${q(col)}) LIKE ? ESCAPE '\\'`);
-params.push(`%${esc}%`);
-} else if (op === "in") {
-if (!Array.isArray(val)) throw new Error(`db: '_in' filter on '${t.name}.${col}' expects a List`);
-const encoded = val.map((item) => enc({ kind: f.kind, opt: true }, item));
-const hasNull = encoded.some((x) => x === null);
-const nonNull = encoded.filter((x) => x !== null);
-if (!hasNull && nonNull.length === 0) {
-clauses.push("1 = 0");
-} else {
-const parts = [];
-if (hasNull) parts.push(`${q(col)} IS NULL`);
-if (nonNull.length > 0) {
-parts.push(`${q(col)} IN (${nonNull.map(() => "?").join(", ")})`);
-params.push(...nonNull);
-}
-clauses.push(parts.length > 1 ? `(${parts.join(" OR ")})` : parts[0]);
-}
-} else {
-const raw = enc({ kind: f.kind, opt: true }, val);
-if (raw === null) {
-clauses.push("1 = 0");
-} else {
-const sym = op === "gt" ? ">" : op === "gte" ? ">=" : op === "lt" ? "<" : "<=";
-clauses.push(`${q(col)} ${sym} ?`);
-params.push(raw);
-}
-}
-}
-const whereSql = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
-let pageSql = "";
-if (allowPaging) {
-if (limit !== null && offset !== null) {
-pageSql = " LIMIT ? OFFSET ?";
-params.push(limit, offset);
-} else if (limit !== null) {
-pageSql = " LIMIT ?";
-params.push(limit);
-} else if (offset !== null) {
-pageSql = " LIMIT -1 OFFSET ?";
-params.push(offset);
-}
-}
-return { whereSql, orderSql: allowOrder ? orderSql : "", pageSql, params };
-}
-function rollbackTo(depth) {
-if (depth === 0) {
-conn.exec("ROLLBACK");
-} else {
-conn.exec(`ROLLBACK TO SAVEPOINT ae_${depth}`);
-conn.exec(`RELEASE SAVEPOINT ae_${depth}`);
-}
-}
-let jobStore;
-return {
-driver: "sqlite",
-__queueStore(create = true) {
-if (jobStore) return jobStore;
-if (!create && !tableExists("orkalio:jobs")) return null;
-const store = __ae_sqlite_queue(conn, prep, dbPath !== ":memory:");
-if (!txDepth) jobStore = store;
-return store;
-},
-__queueStorage: dbPath === ":memory:" ? "memory" : "sqlite",
-__resetQueue() { this.__queueStore(false)?.reset(); },
-__onChange(fn) {
-listeners.add(fn);
-return () => listeners.delete(fn);
-},
-__init(nextSchema) {
-migrate(nextSchema);
-},
-all(name) {
-const t = tableOf(name);
-return prep(`SELECT * FROM ${q(t.name)} ORDER BY _seq ASC`).all().map((r) => hydrate(t, r));
-},
-find(name, id) {
-const t = tableOf(name);
-const row = prep(`SELECT * FROM ${q(t.name)} WHERE id = ?`).get(String(id));
-return row ? some(hydrate(t, row)) : None;
-},
-exists(name, id) {
-const t = tableOf(name);
-return Boolean(prep(`SELECT 1 AS x FROM ${q(t.name)} WHERE id = ?`).get(String(id)));
-},
-children(name, fkField, parentId) {
-return this.where(name, { [String(fkField)]: parentId });
-},
-parent(name, fkId) {
-if (fkId === null || fkId === undefined || (fkId && fkId._tag === "None")) return None;
-const key = fkId && fkId._tag === "Some" ? fkId.value : fkId;
-if (key === null || key === undefined || key === "") return None;
-return this.find(name, key);
-},
-where(name, filters) {
-const t = tableOf(name);
-const b = buildQuery(t, filters, true, true);
-return prep(`SELECT * FROM ${q(t.name)}${b.whereSql}${b.orderSql}${b.pageSql}`).all(...b.params).map((r) => hydrate(t, r));
-},
-first(name, filters) {
-const t = tableOf(name);
-const b = buildQuery(t, filters, true, false);
-const row = prep(`SELECT * FROM ${q(t.name)}${b.whereSql}${b.orderSql} LIMIT 1`).get(...b.params);
-return row ? some(hydrate(t, row)) : None;
-},
-count(name, filters) {
-const t = tableOf(name);
-const b = buildQuery(t, filters, false, false);
-const row = prep(`SELECT COUNT(*) AS c FROM ${q(t.name)}${b.whereSql}`).get(...b.params);
-return row ? Number(row.c) : 0;
-},
-search(name, query, opts) {
-const t = tableOf(name);
-const needle = String(query ?? "").trim().toLowerCase();
-const o = opts || {};
-const params = [];
-let whereSql = "";
-if (needle.length > 0) {
-const textCols = t.fields.filter((f) => f.kind === "text" || f.kind === "json");
-if (textCols.length === 0) return [];
-const pat = `%${needle}%`;
-whereSql = " WHERE (" + textCols.map((f) => {
-params.push(pat);
-return `LOWER(COALESCE(CAST(${q(f.name)} AS TEXT), '')) LIKE ?`;
-}).join(" OR ") + ")";
-}
-let pageSql = "";
-if (o.limit != null) {
-pageSql += ` LIMIT ${Math.max(0, Number(o.limit) || 0)}`;
-if (o.offset != null) pageSql += ` OFFSET ${Math.max(0, Number(o.offset) || 0)}`;
-} else if (o.offset != null) {
-pageSql += ` LIMIT -1 OFFSET ${Math.max(0, Number(o.offset) || 0)}`;
-}
-return prep(`SELECT * FROM ${q(t.name)}${whereSql} ORDER BY _seq ASC${pageSql}`).all(...params).map((r) => hydrate(t, r));
-},
-insert(name, record) {
-const t = tableOf(name);
-t.validate?.(record);
-if (!record || record.id === undefined || record.id === null) {
-throw new Error(`db.insert("${t.name}") requires a record with an 'id'`);
-}
-if (prep(`SELECT 1 AS x FROM ${q(t.name)} WHERE id = ?`).get(String(record.id))) {
-throw Object.assign(new Error(`db.insert failed: duplicate id '${record.id}' in table '${t.name}' (use db.upsert to replace)`), { __aeConflict: true });
-}
-insertRow(t, record, ++seq, "");
-recordWrite(t.name);
-return record;
-},
-upsert(name, record) {
-const t = tableOf(name);
-t.validate?.(record);
-if (!record || record.id === undefined || record.id === null) {
-throw new Error(`db.upsert("${t.name}") requires a record with an 'id'`);
-}
-const names = ["id", "_seq", ...t.cols.map((f) => f.name)];
-const action = t.cols.length
-? "DO UPDATE SET " + t.cols.map((f) => `${q(f.name)} = excluded.${q(f.name)}`).join(", ")
-: "DO NOTHING";
-const sql = `INSERT INTO ${q(t.name)} (${names.map(q).join(", ")}) VALUES (${names.map(() => "?").join(", ")}) ON CONFLICT(id) ${action}`;
-prep(sql).run(String(record.id), ++seq, ...t.cols.map((f) => enc(f, valueFor(f, record))));
-recordWrite(t.name);
-return record;
-},
-update(name, id, record) {
-const t = tableOf(name);
-t.validate?.(record);
-if (t.cols.length === 0) return record;
-const sql = `UPDATE ${q(t.name)} SET ${t.cols.map((f) => `${q(f.name)} = ?`).join(", ")} WHERE id = ?`;
-const res = prep(sql).run(...t.cols.map((f) => enc(f, valueFor(f, record))), String(id));
-if (Number(res && res.changes) > 0) recordWrite(t.name);
-return record;
-},
-patch(name, id, fields) {
-const t = tableOf(name);
-t.validate?.(fields);
-const keys = Object.keys(fields || {}).filter((k) => k !== "id");
-if (keys.length === 0) {
-const cur = prep(`SELECT * FROM ${q(t.name)} WHERE id = ?`).get(String(id));
-return cur ? some(hydrate(t, cur)) : None;
-}
-const cols = keys.map((k) => {
-const f = t.byName.get(k);
-if (!f) throw new Error(`db.patch: model '${t.name}' has no field '${k}'`);
-return f;
-});
-const sql = `UPDATE ${q(t.name)} SET ${cols.map((f) => `${q(f.name)} = ?`).join(", ")} WHERE id = ?`;
-const res = prep(sql).run(...cols.map((f) => enc(f, fields[f.name])), String(id));
-if (Number(res && res.changes) === 0) return None;
-recordWrite(t.name);
-const updated = prep(`SELECT * FROM ${q(t.name)} WHERE id = ?`).get(String(id));
-return updated ? some(hydrate(t, updated)) : None;
-},
-delete(name, id) {
-const t = tableOf(name);
-const res = prep(`DELETE FROM ${q(t.name)} WHERE id = ?`).run(String(id));
-const deleted = Number(res && res.changes) > 0;
-if (deleted) {
-recordWrite(t.name);
-markDependentTablesDirty(t.name);
-}
-return deleted;
-},
-delete_where(name, filters) {
-const t = tableOf(name);
-const b = buildQuery(t, filters || {}, false, false);
-const res = prep(`DELETE FROM ${q(t.name)}${b.whereSql}`).run(...b.params);
-const count = Number(res && res.changes) || 0;
-if (count > 0) {
-recordWrite(t.name);
-markDependentTablesDirty(t.name);
-}
-return count;
-},
-transaction(fn) {
-const depth = txDepth;
-conn.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ae_${depth}`);
-txDepth = depth + 1;
-txDirty.push(new Set());
-let result;
-try {
-result = fn();
-} catch (e) {
-txDepth = depth;
-txDirty.pop();
-rollbackTo(depth);
-if (e && e.__aeBail === true) return e.v;
-throw e;
-}
-txDepth = depth;
-if (__ae_db_is_thenable(result)) {
-txDirty.pop();
-rollbackTo(depth);
-throw new Error("db.transaction callback must be synchronous");
-}
-if (result && result._tag === "Err") {
-txDirty.pop();
-rollbackTo(depth);
-return result;
-}
-conn.exec(depth === 0 ? "COMMIT" : `RELEASE SAVEPOINT ae_${depth}`);
-const dirty = txDirty.pop();
-if (depth === 0) {
-if (dirty && dirty.size > 0) emitChange(Array.from(dirty));
-} else if (dirty && dirty.size > 0 && txDirty.length > 0) {
-for (const m of dirty) txDirty[txDirty.length - 1].add(m);
-}
-return result;
-},
-reset() {
-if (txDepth > 0) {
-try { conn.exec("ROLLBACK"); } catch (_) {}
-txDepth = 0;
-}
-txDirty.length = 0;
-try { conn.exec("PRAGMA foreign_keys = OFF;"); } catch (_) {}
-try {
-for (const t of Object.values(schema)) conn.exec(`DELETE FROM ${q(t.name)}`);
-} finally {
-try { conn.exec("PRAGMA foreign_keys = ON;"); } catch (_) {}
-}
-seq = 0;
-},
-close() {
-if (typeof conn.close === "function") conn.close();
-}
-};
-}
-async function createAetherDb() {
-const isMemory = typeof process !== "undefined" && process.env.AETHER_DB_MEMORY === "1";
-const envDriver = typeof process !== "undefined" ? process.env.AETHER_DB_DRIVER : "";
-const envPath = typeof process !== "undefined" ? process.env.AETHER_DB_PATH : "";
-const wantJson = envDriver === "json" || (!isMemory && envPath && envPath.endsWith(".json"));
-if (!wantJson) {
-let SqliteCtor = null;
-if (typeof Bun !== "undefined") {
-try {
-const mod = await import("bun:sqlite");
-if (mod && mod.Database) SqliteCtor = mod.Database;
-} catch (_) {}
-}
-if (!SqliteCtor) {
-try {
-const mod = await import("node:sqlite");
-if (mod && mod.DatabaseSync) SqliteCtor = mod.DatabaseSync;
-} catch (_) {}
-}
-if (SqliteCtor) {
-const dbPath = isMemory
-? ":memory:"
-: (envPath || (typeof path !== "undefined" && typeof process !== "undefined"
-? path.resolve(process.cwd(), ".aether-data/aether.db")
-: ":memory:"));
-return createSqliteDb(SqliteCtor, dbPath);
-}
-}
-const jsonPath = isMemory
-? null
-: (envPath || (typeof path !== "undefined" && typeof process !== "undefined" && typeof __aeNodeFs !== "undefined"
-? path.resolve(process.cwd(), ".aether-data/db.json")
-: null));
-return createJsonDb(jsonPath);
-}
-const db = await createAetherDb();
-const __aeAuthStore = new AsyncLocalStorage();
-const __aeAuthSecret = (typeof process !== "undefined" && process.env.AETHER_AUTH_SECRET)
-|| crypto.randomBytes(32).toString("hex");
-let __aeTestAuthUser = null;
-function __aeSignPayload(payload) {
-const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-const sig = crypto.createHmac("sha256", __aeAuthSecret).update(body).digest("base64url");
-return `${body}.${sig}`;
-}
-function __aeVerifyToken(token) {
-if (typeof token !== "string") return null;
-const dot = token.indexOf(".");
-if (dot <= 0) return null;
-const body = token.slice(0, dot);
-const sig = token.slice(dot + 1);
-const expected = crypto.createHmac("sha256", __aeAuthSecret).update(body).digest("base64url");
-const a = Buffer.from(sig, "utf8");
-const b = Buffer.from(expected, "utf8");
-if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-try {
-const data = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-if (!data || typeof data.id !== "string" || typeof data.role !== "string") return null;
-if (typeof data.exp === "number" && Date.now() > data.exp) return null;
-return { id: data.id, role: data.role };
-} catch (_) {
-return null;
-}
-}
-const auth = {
-get user() {
-const store = __aeAuthStore.getStore();
-if (store !== undefined) return store.user;
-return __aeTestAuthUser;
-},
-get admin() {
-const u = this.user;
-return Boolean(u && u.role === "admin");
-},
-issue_token(id, role = "user", ttlMs = 7 * 24 * 60 * 60 * 1000) {
-const nowMs = Date.now();
-return __aeSignPayload({ id: String(id), role: String(role), iat: nowMs, exp: nowMs + Number(ttlMs) });
-},
-verify_token(token) {
-const verified = __aeVerifyToken(token);
-return verified ? some(verified) : None;
-},
-hash_password(password) {
-const salt = crypto.randomBytes(16).toString("hex");
-const derived = crypto.scryptSync(String(password), salt, 64).toString("hex");
-return `scrypt$${salt}$${derived}`;
-},
-verify_password(password, stored) {
-const parts = String(stored || "").split("$");
-if (parts.length !== 3 || parts[0] !== "scrypt") return false;
-const [, salt, hex] = parts;
-if (!salt || !hex || hex.length !== 128) return false;
-try {
-const derived = crypto.scryptSync(String(password), salt, 64);
-const expected = Buffer.from(hex, "hex");
-return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
-} catch (_) {
-return false;
-}
-},
-hmac_sha256(secret, payload) {
-return crypto.createHmac("sha256", String(secret)).update(String(payload)).digest("hex");
-},
-timing_safe_eq(a, b) {
-const ba = Buffer.from(String(a ?? ""), "utf8");
-const bb = Buffer.from(String(b ?? ""), "utf8");
-if (ba.length !== bb.length) return false;
-return crypto.timingSafeEqual(ba, bb);
-},
-act_as(id, role = "user") {
-__aeTestAuthUser = { id: String(id), role: String(role) };
-},
-clear() {
-__aeTestAuthUser = null;
-},
-};
-const __aeMemFs = new Map();
-function __aeFsSafeRel(rel) {
-const clean = String(rel || "").replace(/\\/g, "/").replace(/^\/+/, "");
-if (!clean || clean.split("/").some((seg) => seg === ".." || seg === ".")) {
-return null;
-}
-return clean;
-}
-function __aeFsResolve(rel) {
-const clean = __aeFsSafeRel(rel);
-if (!clean) return null;
-const root = (typeof process !== "undefined" && process.env && process.env.AETHER_FS_ROOT)
-? path.resolve(process.env.AETHER_FS_ROOT)
-: path.resolve(process.cwd(), ".aether-data/files");
-const full = path.resolve(root, clean);
-if (full !== root && !full.startsWith(root + path.sep)) return null;
-return { root, full, clean };
-}
-const fs = {
-read_text(rel) {
-const isMem = typeof process !== "undefined" && process.env && process.env.AETHER_DB_MEMORY === "1";
-const clean = __aeFsSafeRel(rel);
-if (!clean) return err("Invalid or unsafe file path");
-if (isMem || typeof __aeNodeFs === "undefined") {
-return __aeMemFs.has(clean) ? ok(__aeMemFs.get(clean)) : err(`File not found: ${clean}`);
-}
-const target = __aeFsResolve(clean);
-if (!target) return err("Invalid or unsafe file path");
-try {
-return ok(__aeNodeFs.readFileSync(target.full, "utf8"));
-} catch (e) {
-return err(`fs.read_text failed: ${e && e.message ? e.message : e}`);
-}
-},
-write_text(rel, content) {
-const isMem = typeof process !== "undefined" && process.env && process.env.AETHER_DB_MEMORY === "1";
-const clean = __aeFsSafeRel(rel);
-if (!clean) return err("Invalid or unsafe file path");
-if (isMem || typeof __aeNodeFs === "undefined") {
-__aeMemFs.set(clean, String(content ?? ""));
-return ok(true);
-}
-const target = __aeFsResolve(clean);
-if (!target) return err("Invalid or unsafe file path");
-try {
-__aeNodeFs.mkdirSync(path.dirname(target.full), { recursive: true });
-__aeNodeFs.writeFileSync(target.full, String(content ?? ""), "utf8");
-return ok(true);
-} catch (e) {
-return err(`fs.write_text failed: ${e && e.message ? e.message : e}`);
-}
-},
-exists(rel) {
-const isMem = typeof process !== "undefined" && process.env && process.env.AETHER_DB_MEMORY === "1";
-const clean = __aeFsSafeRel(rel);
-if (!clean) return false;
-if (isMem || typeof __aeNodeFs === "undefined") return __aeMemFs.has(clean);
-const target = __aeFsResolve(clean);
-return Boolean(target && __aeNodeFs.existsSync(target.full));
-},
-delete(rel) {
-const isMem = typeof process !== "undefined" && process.env && process.env.AETHER_DB_MEMORY === "1";
-const clean = __aeFsSafeRel(rel);
-if (!clean) return err("Invalid or unsafe file path");
-if (isMem || typeof __aeNodeFs === "undefined") {
-return ok(__aeMemFs.delete(clean));
-}
-const target = __aeFsResolve(clean);
-if (!target) return err("Invalid or unsafe file path");
-try {
-if (!__aeNodeFs.existsSync(target.full)) return ok(false);
-__aeNodeFs.unlinkSync(target.full);
-return ok(true);
-} catch (e) {
-return err(`fs.delete failed: ${e && e.message ? e.message : e}`);
-}
-},
-};
-function __ae_fs_reset() { __aeMemFs.clear(); }
-const __aeTestHttpHeaders = new Map();
-const http = {
-header(name) {
-const k = String(name || "").toLowerCase();
-const store = __aeAuthStore.getStore();
-if (store && store.req && store.req.headers) {
-const v = store.req.headers[k];
-if (v !== undefined) return some(Array.isArray(v) ? v.join(", ") : String(v));
-}
-if (__aeTestHttpHeaders.has(k)) return some(__aeTestHttpHeaders.get(k));
-return None;
-},
-cookie(name) {
-const target = String(name || "").trim();
-if (!target) return None;
-const hdr = http.header("cookie");
-if (!hdr || hdr._tag !== "Some") return None;
-for (const part of String(hdr.value).split(";")) {
-const eq = part.indexOf("=");
-if (eq < 0) continue;
-if (part.slice(0, eq).trim() === target) {
-try { return some(decodeURIComponent(part.slice(eq + 1).trim())); }
-catch (_) { return some(part.slice(eq + 1).trim()); }
-}
-}
-return None;
-},
-method() {
-const store = __aeAuthStore.getStore();
-return (store && store.req && store.req.method) || "";
-},
-path() {
-const store = __aeAuthStore.getStore();
-return (store && store.req && store.req.path) || "";
-},
-ip() {
-const store = __aeAuthStore.getStore();
-return (store && store.req && store.req.ip) || "";
-},
-set_header(name, val) {
-__aeTestHttpHeaders.set(String(name || "").toLowerCase(), String(val ?? ""));
-},
-clear() {
-__aeTestHttpHeaders.clear();
-},
-};
-function __ae_http_reset() { __aeTestHttpHeaders.clear(); }
-const __aeEnvOverrides = new Map();
-const env = {
-get(key) {
-const k = String(key);
-if (__aeEnvOverrides.has(k)) return some(__aeEnvOverrides.get(k));
-const v = typeof process !== "undefined" && process.env ? process.env[k] : undefined;
-return v !== undefined ? some(String(v)) : None;
-},
-require(key) {
-const found = env.get(key);
-return found._tag === "Some" ? ok(found.value) : err(`Missing required environment variable '${key}'`);
-},
-set(key, value) {
-__aeEnvOverrides.set(String(key), String(value));
-},
-};
-function __ae_env_reset() { __aeEnvOverrides.clear(); }
-const __aeWsRooms = new Map();
-function __aeWsJoin(channel, client) {
-const ch = String(channel || "default");
-if (!__aeWsRooms.has(ch)) __aeWsRooms.set(ch, new Set());
-__aeWsRooms.get(ch).add(client);
-return __aeWsRooms.get(ch).size;
-}
-function __aeWsLeave(channel, client) {
-const ch = String(channel || "default");
-const set = __aeWsRooms.get(ch);
-if (!set) return 0;
-set.delete(client);
-if (set.size === 0) __aeWsRooms.delete(ch);
-return set.size;
-}
-function __aeWsBroadcast(channel, payload) {
-const ch = String(channel || "default");
-const set = __aeWsRooms.get(ch);
-if (!set || set.size === 0) return 0;
-const frame = JSON.stringify({ channel: ch, payload: String(payload), presence: set.size, ts: Date.now() });
-let count = 0;
-for (const client of Array.from(set)) {
-try { client.send(frame); count++; } catch (_) { set.delete(client); }
-}
-return count;
-}
-function __aeWsStats(filterChannel) {
-const channels = {};
-let total = 0;
-for (const [ch, set] of __aeWsRooms.entries()) {
-if (!filterChannel || filterChannel === ch) channels[ch] = set.size;
-total += set.size;
-}
-return { channels, total };
-}
-const realtime = {
-async publish(channel, payload) {
-__aeWsBroadcast(channel, payload);
-return true;
-},
-async presence(channel) {
-const set = __aeWsRooms.get(String(channel || "default"));
-return set ? set.size : 0;
-},
-};
-function __ae_queue_register() {}
-async function __ae_queue_stats() { return { storage: "none", pending: 0, dead_letters: 0, completed: 0, topics: [] }; }
-function Todo(input = {}) {
-const id = input.id;
-const title = input.title;
-const priority = (input.priority !== undefined && input.priority !== null) ? input.priority : "Medium";
-const category = (input.category !== undefined && input.category !== null) ? input.category : "Uncategorized";
-const done = (input.done !== undefined && input.done !== null) ? input.done : false;
-const pinned = (input.pinned !== undefined && input.pinned !== null) ? input.pinned : false;
-const archived = (input.archived !== undefined && input.archived !== null) ? input.archived : false;
-const created_at = (input.created_at !== undefined && input.created_at !== null) ? input.created_at : 0;
-return __ae_validate_Todo({ id, title, priority, category, done, pinned, archived, created_at });
-}
-function __ae_validate_Todo(__aeRow) {
-if (Object.prototype.hasOwnProperty.call(__aeRow, "title")) {
-const title = __aeRow.title;
-if (!((len(title) >= 1))) throw Object.assign(new Error("Model constraint failed on Todo.title"), { __aeValidation: true });
-}
-return __aeRow;
-}
-function __ae_decode_Todo(v, p = "Todo") {
-const o = __ae_dec_object(v, p, "Todo");
-const input = {};
-let f;
-f = __ae_own(o, "id");
-if (f === undefined || f === null) __ae_fail(p + ".id", "missing required field");
-input.id = __ae_dec_string(f, p + ".id");
-f = __ae_own(o, "title");
-if (f === undefined || f === null) __ae_fail(p + ".title", "missing required field");
-input.title = __ae_dec_string(f, p + ".title");
-f = __ae_own(o, "priority");
-if (f !== undefined && f !== null) input.priority = __ae_dec_string(f, p + ".priority");
-f = __ae_own(o, "category");
-if (f !== undefined && f !== null) input.category = __ae_dec_string(f, p + ".category");
-f = __ae_own(o, "done");
-if (f !== undefined && f !== null) input.done = __ae_dec_bool(f, p + ".done");
-f = __ae_own(o, "pinned");
-if (f !== undefined && f !== null) input.pinned = __ae_dec_bool(f, p + ".pinned");
-f = __ae_own(o, "archived");
-if (f !== undefined && f !== null) input.archived = __ae_dec_bool(f, p + ".archived");
-f = __ae_own(o, "created_at");
-if (f !== undefined && f !== null) input.created_at = __ae_dec_int(f, p + ".created_at");
-try {
-return Todo(input);
-} catch (e) {
-return __ae_fail(p, __ae_errmsg(e));
-}
-}
-function TodoSummary(input = {}) {
-const pending = input.pending;
-const completed = input.completed;
-const total = input.total;
-return { pending, completed, total };
-}
-function __ae_decode_TodoSummary(v, p = "TodoSummary") {
-const o = __ae_dec_object(v, p, "TodoSummary");
-const input = {};
-let f;
-f = __ae_own(o, "pending");
-if (f === undefined || f === null) __ae_fail(p + ".pending", "missing required field");
-input.pending = __ae_dec_int(f, p + ".pending");
-f = __ae_own(o, "completed");
-if (f === undefined || f === null) __ae_fail(p + ".completed", "missing required field");
-input.completed = __ae_dec_int(f, p + ".completed");
-f = __ae_own(o, "total");
-if (f === undefined || f === null) __ae_fail(p + ".total", "missing required field");
-input.total = __ae_dec_int(f, p + ".total");
-try {
-return TodoSummary(input);
-} catch (e) {
-return __ae_fail(p, __ae_errmsg(e));
-}
-}
-function normalize_todo(raw) {
-return Todo({ id: raw.id, title: raw.title, priority: raw.priority, category: raw.category, done: raw.done, pinned: raw.pinned, archived: raw.archived, created_at: raw.created_at });
-}
-function is_valid_category(category) {
-return (((__ae_eq(category, "Uncategorized") || __ae_eq(category, "Work")) || __ae_eq(category, "Personal")) || __ae_eq(category, "Study"));
-}
-function validate_todo_fields(title, priority, category) {
-const clean = title.trim();
-if (((len(clean) < 1) || (len(clean) > 120))) {
-return err("Enter a title between 1 and 120 characters.");
-}
-if ((!((__ae_eq(priority, "High") || __ae_eq(priority, "Medium")) || __ae_eq(priority, "Low")))) {
-return err("Select a valid priority.");
-}
-if ((!is_valid_category(category))) {
-return err("Select a valid category.");
-}
-return ok(clean);
-}
-const Todos = {
-list() {
-const normalized = db.all("Todo").map((row) => (normalize_todo(row)));
-return ok(normalized);
-},
-create(id, title, priority, category) {
-let __d_4372;
-if ((len(id.trim()) > 0)) {
-__d_4372 = id.trim();
-} else {
-__d_4372 = uid();
-}
-const safe_id = __d_4372;
-{
-const __m_4441 = db.find("Todo", safe_id);
-if (__m_4441 && __m_4441._tag === "Some") {
-const existing = __m_4441.value;
-return ok(normalize_todo(existing));
-}
-else if (__m_4441 && __m_4441._tag === "None") {
-}
-else { throw new Error("Non-exhaustive match"); }
-}
-{
-const __m_4562 = validate_todo_fields(title, priority, category);
-if (__m_4562 && __m_4562._tag === "Err") {
-const msg = __m_4562.error;
-return err(msg);
-}
-else if (__m_4562 && __m_4562._tag === "Ok") {
-const clean_title = __m_4562.value;
-const todo = Todo({ id: safe_id, title: clean_title, priority: priority, category: category, done: false, pinned: false, archived: false, created_at: now() });
-db.insert("Todo", todo);
-return ok(todo);
-}
-else { throw new Error("Non-exhaustive match"); }
-}
-},
-edit(id, title, priority, category) {
-{
-const __m_5137 = db.find("Todo", id);
-if (__m_5137 && __m_5137._tag === "None") {
-return err("Task not found.");
-}
-else if (__m_5137 && __m_5137._tag === "Some") {
-const raw = __m_5137.value;
-const existing = normalize_todo(raw);
-if (existing.archived) {
-return err("Restore the task before editing it.");
-}
-{
-const __m_5375 = validate_todo_fields(title, priority, category);
-if (__m_5375 && __m_5375._tag === "Err") {
-const msg = __m_5375.error;
-return err(msg);
-}
-else if (__m_5375 && __m_5375._tag === "Ok") {
-const clean_title = __m_5375.value;
-const updated = Todo({ id: existing.id, title: clean_title, priority: priority, category: category, done: existing.done, pinned: existing.pinned, archived: existing.archived, created_at: existing.created_at });
-db.update("Todo", id, updated);
-return ok(updated);
-}
-else { throw new Error("Non-exhaustive match"); }
-}
-}
-else { throw new Error("Non-exhaustive match"); }
-}
-},
-set_done(id, done) {
-{
-const __m_6047 = db.find("Todo", id);
-if (__m_6047 && __m_6047._tag === "None") {
-return err("Task not found.");
-}
-else if (__m_6047 && __m_6047._tag === "Some") {
-const raw = __m_6047.value;
-const existing = normalize_todo(raw);
-if (existing.archived) {
-return err("Restore the task before editing it.");
-}
-const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: done, pinned: existing.pinned, archived: existing.archived, created_at: existing.created_at });
-db.update("Todo", id, updated);
-return ok(updated);
-}
-else { throw new Error("Non-exhaustive match"); }
-}
-},
-set_pinned(id, pinned) {
-{
-const __m_6777 = db.find("Todo", id);
-if (__m_6777 && __m_6777._tag === "None") {
-return err("Task not found.");
-}
-else if (__m_6777 && __m_6777._tag === "Some") {
-const raw = __m_6777.value;
-const existing = normalize_todo(raw);
-if (existing.archived) {
-return err("Restore the task before editing it.");
-}
-if (existing.done) {
-return err("Only pending tasks can be pinned.");
-}
-const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: existing.done, pinned: pinned, archived: existing.archived, created_at: existing.created_at });
-db.update("Todo", id, updated);
-return ok(updated);
-}
-else { throw new Error("Non-exhaustive match"); }
-}
-},
-set_archived(id, archived) {
-{
-const __m_7606 = db.find("Todo", id);
-if (__m_7606 && __m_7606._tag === "None") {
-return err("Task not found.");
-}
-else if (__m_7606 && __m_7606._tag === "Some") {
-const raw = __m_7606.value;
-const existing = normalize_todo(raw);
-const updated = Todo({ id: existing.id, title: existing.title, priority: existing.priority, category: existing.category, done: existing.done, pinned: existing.pinned, archived: archived, created_at: existing.created_at });
-db.update("Todo", id, updated);
-return ok(updated);
-}
-else { throw new Error("Non-exhaustive match"); }
-}
-},
-};
-const __aetherSchema = {
-"Todo": { validate: __ae_validate_Todo, fields: [
-{ name: "id", kind: "text", opt: false },
-{ name: "title", kind: "text", opt: false },
-{ name: "priority", kind: "text", opt: false, def: () => ("Medium") },
-{ name: "category", kind: "text", opt: false, def: () => ("Uncategorized") },
-{ name: "done", kind: "bool", opt: false, def: () => (false) },
-{ name: "pinned", kind: "bool", opt: false, def: () => (false) },
-{ name: "archived", kind: "bool", opt: false, def: () => (false) },
-{ name: "created_at", kind: "int", opt: false, def: () => (0) },
-] },
-};
-try {
-await db.__init(__aetherSchema);
-} catch (e) {
-console.error("[aether] " + (e && e.message ? e.message : e));
-process.exit(1);
-}
-const __aetherRpc = {
-"Todos.list": { arity: 0, result: true, decode: (a) => [] },
-"Todos.create": { arity: 4, result: true, decode: (a) => [__ae_dec_string(a[0], "id"), __ae_dec_string(a[1], "title"), __ae_dec_string(a[2], "priority"), __ae_dec_string(a[3], "category")] },
-"Todos.edit": { arity: 4, result: true, decode: (a) => [__ae_dec_string(a[0], "id"), __ae_dec_string(a[1], "title"), __ae_dec_string(a[2], "priority"), __ae_dec_string(a[3], "category")] },
-"Todos.set_done": { arity: 2, result: true, decode: (a) => [__ae_dec_string(a[0], "id"), __ae_dec_bool(a[1], "done")] },
-"Todos.set_pinned": { arity: 2, result: true, decode: (a) => [__ae_dec_string(a[0], "id"), __ae_dec_bool(a[1], "pinned")] },
-"Todos.set_archived": { arity: 2, result: true, decode: (a) => [__ae_dec_string(a[0], "id"), __ae_dec_bool(a[1], "archived")] },
-};
-const __aeRuntimeVersion = "aether-v1.5.0-dev.12";
-const __aeEmptyParams = Object.freeze(Object.create(null));
-const __aeEmptyAllowed = Object.freeze([]);
-function __ae_normStaticPath(raw) {
-let s = typeof raw === "string" ? raw : String(raw || "/");
-let end = s.length;
-const q = s.indexOf("?");
-if (q !== -1) end = q;
-const h = s.indexOf("#");
-if (h !== -1 && h < end) end = h;
-while (end > 1 && s.charCodeAt(end - 1) === 47) end--;
-return end === s.length ? s : s.slice(0, end);
-}
-function __ae_routeParts(path) {
-const clean = __ae_normStaticPath(path);
-return clean.length > 1 ? clean.slice(1).split("/") : [];
-}
-function __ae_makeTrieNode() {
-return { statics: null, param: null, byMethod: null, methods: null, viewRoute: null };
-}
-function __ae_insertTrie(root, parts, route) {
-let node = root;
-for (let i = 0; i < parts.length; i++) {
-const part = parts[i];
-if (part.charCodeAt(0) === 58) { // ':'
-const name = part.slice(1);
-if (!node.param) node.param = { name, next: __ae_makeTrieNode() };
-node = node.param.next;
-} else {
-if (!node.statics) node.statics = new Map();
-let next = node.statics.get(part);
-if (!next) {
-next = __ae_makeTrieNode();
-node.statics.set(part, next);
-}
-node = next;
-}
-}
-if (route.method) {
-if (!node.byMethod) {
-node.byMethod = new Map();
-node.methods = [];
-}
-if (!node.byMethod.has(route.method)) {
-node.byMethod.set(route.method, route);
-node.methods.push(route.method);
-}
-} else if (!node.viewRoute) {
-node.viewRoute = route;
-}
-}
-function __ae_routeTable(routes) {
-const staticByMethod = new Map();
-const staticByPath = new Map();
-const staticAllowed = new Map();
-const trie = __ae_makeTrieNode();
-let hasDynamic = false;
-let fallback = routes[0];
-for (let i = 0; i < routes.length; i++) {
-const route = routes[i];
-const parts = __ae_routeParts(route.path);
-if (!parts.length) fallback = route;
-let isDynamic = false;
-for (let j = 0; j < parts.length; j++) {
-if (parts[j].charCodeAt(0) === 58) { isDynamic = true; break; }
-}
-if (isDynamic) {
-hasDynamic = true;
-__ae_insertTrie(trie, parts, route);
-} else {
-const keyPath = "/" + parts.join("/");
-if (route.method) {
-const mKey = route.method + " " + keyPath;
-if (!staticByMethod.has(mKey)) staticByMethod.set(mKey, route);
-let allowed = staticAllowed.get(keyPath);
-if (!allowed) {
-allowed = [];
-staticAllowed.set(keyPath, allowed);
-}
-if (!allowed.includes(route.method)) allowed.push(route.method);
-} else if (!staticByPath.has(keyPath)) {
-staticByPath.set(keyPath, route);
-}
-__ae_insertTrie(trie, parts, route);
-}
-}
-return { trie, fallback, staticByMethod, staticByPath, staticAllowed, hasDynamic };
-}
-function __ae_trieWalk(node, clean, pos, len, hasPct, method, params, allowedOut) {
-if (pos > len) {
-if (method !== null) {
-if (node.byMethod) {
-const hit = node.byMethod.get(method);
-if (hit) return hit;
-if (allowedOut && node.methods) {
-for (let i = 0; i < node.methods.length; i++) {
-const m = node.methods[i];
-if (!allowedOut.includes(m)) allowedOut.push(m);
-}
-}
-}
-return null;
-}
-return node.viewRoute || null;
-}
-let slash = clean.indexOf("/", pos);
-const segEnd = slash === -1 ? len : slash;
-const nextPos = slash === -1 ? len + 1 : slash + 1;
-let seg = clean.slice(pos, segEnd);
-if (hasPct && seg.indexOf("%") !== -1) {
-try { seg = decodeURIComponent(seg); } catch (_) {}
-}
-if (node.statics) {
-const child = node.statics.get(seg);
-if (child) {
-const hit = __ae_trieWalk(child, clean, nextPos, len, hasPct, method, params, allowedOut);
-if (hit) return hit;
-}
-}
-if (node.param && seg.length > 0) {
-const pName = node.param.name;
-const prev = params[pName];
-params[pName] = seg;
-const hit = __ae_trieWalk(node.param.next, clean, nextPos, len, hasPct, method, params, allowedOut);
-if (hit) return hit;
-if (prev === undefined) delete params[pName];
-else params[pName] = prev;
-}
-return null;
-}
-function __ae_matchRoute(table, pathname, method = null) {
-const clean = __ae_normStaticPath(pathname);
-const hasPct = clean.indexOf("%") !== -1;
-if (!hasPct) {
-if (method !== null) {
-const exact = table.staticByMethod.get(method + " " + clean);
-if (exact) return { route: exact, params: __aeEmptyParams, allowedMethods: __aeEmptyAllowed };
-if (!table.hasDynamic) {
-return { route: null, params: __aeEmptyParams, allowedMethods: table.staticAllowed.get(clean) || __aeEmptyAllowed };
-}
-} else {
-const exact = table.staticByPath.get(clean);
-if (exact) return { route: exact, params: __aeEmptyParams };
-if (!table.hasDynamic) return table.fallback ? { route: table.fallback, params: __aeEmptyParams } : null;
-}
-}
-const params = Object.create(null);
-const len = clean.length;
-const startPos = len > 1 ? 1 : len + 1;
-const hit = __ae_trieWalk(table.trie, clean, startPos, len, hasPct, method, params, null);
-if (hit) {
-return method !== null
-? { route: hit, params, allowedMethods: __aeEmptyAllowed }
-: { route: hit, params };
-}
-if (method !== null) {
-const allowedMethods = [];
-__ae_trieWalk(table.trie, clean, startPos, len, hasPct, method, Object.create(null), allowedMethods);
-return { route: null, params: __aeEmptyParams, allowedMethods };
-}
-return table.fallback ? { route: table.fallback, params: __aeEmptyParams } : null;
-}
-function __ae_parseScalar(raw, kind, name) {
-if (raw == null) throw new Error(`missing required parameter '${name}'`);
-const s = typeof raw === "string" ? raw : String(raw);
-if (kind === "Int") {
-let start = 0;
-let end = s.length;
-while (start < end && s.charCodeAt(start) <= 32) start++;
-while (end > start && s.charCodeAt(end - 1) <= 32) end--;
-let i = start;
-if (i < end && s.charCodeAt(i) === 45) i++;
-if (i >= end) throw new Error(`parameter '${name}' must be a safe integer`);
-for (; i < end; i++) {
-const c = s.charCodeAt(i);
-if (c < 48 || c > 57) throw new Error(`parameter '${name}' must be a safe integer`);
-}
-const n = Number(start === 0 && end === s.length ? s : s.slice(start, end));
-if (!Number.isSafeInteger(n)) {
-throw new Error(`parameter '${name}' must be a safe integer`);
-}
-return n;
-}
-if (kind === "Float") {
-const trimmed = s.trim();
-const n = Number(trimmed);
-if (!trimmed || !Number.isFinite(n)) throw new Error(`parameter '${name}' must be a number`);
-return n;
-}
-if (kind === "Bool") {
-const l = s.trim().toLowerCase();
-if (l === "true" || l === "1") return true;
-if (l === "false" || l === "0") return false;
-throw new Error(`parameter '${name}' must be a boolean`);
-}
-return s;
-}
-function __ae_restJson(value) {
-if (value == null || typeof value !== "object") return value;
-if (Array.isArray(value)) return value.map(__ae_restJson);
-const keys = Object.keys(value);
-if (value._tag === "None" && keys.length === 1) return null;
-if (value._tag === "Some" && keys.length === 2 && Object.prototype.hasOwnProperty.call(value, "value")) {
-return __ae_restJson(value.value);
-}
-const out = {};
-for (const k of keys) out[k] = __ae_restJson(value[k]);
-return out;
-}
-function __ae_httpResponse(route, result) {
-if (route.returnsResult && result?._tag === "Err") {
-const error = String(result.error || "Request failed");
-const status = /not found|no encontrad/i.test(error) ? 404
-: /unauthorized|no autorizado/i.test(error) ? 401
-: /forbidden|denegado/i.test(error) ? 403 : 400;
-return {status, payload: {error}};
-}
-if (route.returnsOption && result?._tag === "None") {
-return {status: 404, payload: {error: "Not found"}};
-}
-const wrapped = (route.returnsResult && result?._tag === "Ok")
-|| (route.returnsOption && result?._tag === "Some");
-return {status: 200, payload: __ae_restJson((wrapped ? result.value : result) ?? null)};
-}
-function __ae_json_list(arr, itemFn) {
-if (!Array.isArray(arr)) return "[]";
-const len = arr.length;
-if (len === 0) return "[]";
-let out = "[" + itemFn(arr[0]);
-for (let i = 1; i < len; i++) out += "," + itemFn(arr[i]);
-return out + "]";
-}
-function __ae_httpResponseJson(route, result) {
-if (route.returnsResult && result?._tag === "Err") {
-const error = String(result.error || "Request failed");
-const status = /not found|no encontrad/i.test(error) ? 404
-: /unauthorized|no autorizado/i.test(error) ? 401
-: /forbidden|denegado/i.test(error) ? 403 : 400;
-return {status, json: '{"error":' + JSON.stringify(error) + '}'};
-}
-if (route.returnsOption && result?._tag === "None") {
-return {status: 404, json: '{"error":"Not found"}'};
-}
-const wrapped = (route.returnsResult && result?._tag === "Ok")
-|| (route.returnsOption && result?._tag === "Some");
-const val = (wrapped ? result.value : result) ?? null;
-if (route.serialize) return {status: 200, json: route.serialize(val)};
-return {status: 200, json: JSON.stringify(__ae_restJson(val))};
-}
-function __ae_rpcArguments(meta, body) {
-if (!body || typeof body !== "object" || Array.isArray(body)) {
-throw new Error('body must be a JSON object like { "args": [...] }');
-}
-const args = body.args === undefined ? [] : body.args;
-if (!Array.isArray(args)) throw new Error("'args' must be an array");
-if (!meta) throw new Error("Unknown RPC method");
-if (args.length !== meta.arity) throw new Error(`expected ${meta.arity} argument(s), got ${args.length}`);
-return meta.decode(args);
-}
-function __ae_dataFailure(error) {
-if (error?.__aeValidation) return {status: 400, message: error.message};
-if (error?.__aeConflict || error?.code === "23505" ||
-error?.code === "SQLITE_CONSTRAINT_UNIQUE" || error?.code === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
-error?.errcode === 2067 || error?.errcode === 1555 ||
-/^UNIQUE constraint failed:/.test(error?.message || "")) {
-return {status: 409, message: "A record with this unique value already exists"};
-}
-return null;
-}
-const __aetherHttpRoutes = [
-];
-const __ae_httpTable = __ae_routeTable(__aetherHttpRoutes);
-const __aetherPolicy = {
-};
-const __aetherOpenApiJson = "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"My Tasks — Orkalio Todo\",\"version\":\"1.0.0\",\"description\":\"Generated by Orkalio v1.5.0-dev.12\"},\"paths\":{\"/_aether/rpc/Todos/create\":{\"post\":{\"operationId\":\"rpc.Todos.create\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.create(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/edit\":{\"post\":{\"operationId\":\"rpc.Todos.edit\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.edit(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/list\":{\"post\":{\"operationId\":\"rpc.Todos.list\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.list()\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"net\"]}},\"/_aether/rpc/Todos/set_archived\":{\"post\":{\"operationId\":\"rpc.Todos.set_archived\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_archived(id: String, archived: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_done\":{\"post\":{\"operationId\":\"rpc.Todos.set_done\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_done(id: String, done: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_pinned\":{\"post\":{\"operationId\":\"rpc.Todos.set_pinned\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_pinned(id: String, pinned: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}}},\"components\":{\"securitySchemes\":{\"BearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"Aether-HMAC\"}},\"schemas\":{\"Todo\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\",\"minLength\":1},\"priority\":{\"type\":\"string\"},\"category\":{\"type\":\"string\"},\"done\":{\"type\":\"boolean\"},\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"created_at\":{\"type\":\"integer\"}},\"required\":[\"id\",\"title\"]},\"TodoSummary\":{\"type\":\"object\",\"properties\":{\"pending\":{\"type\":\"integer\"},\"completed\":{\"type\":\"integer\"},\"total\":{\"type\":\"integer\"}},\"required\":[\"pending\",\"completed\",\"total\"]},\"ErrorResponse\":{\"type\":\"object\",\"properties\":{\"error\":{\"type\":\"string\"}},\"required\":[\"error\"]}}}}";
-const __aetherJobs = [
-];
-const __aetherWorkers = [
-];
-__ae_queue_register(__aetherWorkers);
-const __aetherServices = { Todos };
-const __aetherAuthMeta = {};
-const __aeNeedsReqStore = false;
-const __aeCompilerName = "Orkalio";
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WEB_DIR = path.resolve(__dirname, "../web");
-const PORT = process.env.PORT !== undefined && process.env.PORT !== "" ? Number(process.env.PORT) : 3000;
-const __aeHost = process.env.ORKALIO_HOST || undefined;
-const __aeOrigins = process.env.ORKALIO_ORIGINS === undefined ? null : new Set(
-process.env.ORKALIO_ORIGINS.split(",").map(value => {
-const text = value.trim();
-let url;
-try { url = new URL(text); } catch {}
-if (!url || !["https:", "http:"].includes(url.protocol) || url.origin !== text) {
-throw new Error("ORKALIO_ORIGINS expects a comma-separated list of exact HTTP(S) origins");
-}
-return text;
-})
-);
-function __aeOriginAllowed(origin) {
-return !__aeOrigins || origin == null || __aeOrigins.has(origin);
-}
-const MIME = {
-".html": "text/html; charset=utf-8",
-".js": "application/javascript; charset=utf-8",
-".mjs": "application/javascript; charset=utf-8",
-".css": "text/css; charset=utf-8",
-".json": "application/json; charset=utf-8",
-".svg": "image/svg+xml",
-".png": "image/png",
-".jpg": "image/jpeg",
-".jpeg": "image/jpeg",
-".webp": "image/webp",
-".ico": "image/x-icon",
-".txt": "text/plain; charset=utf-8",
-".md": "text/markdown; charset=utf-8",
-".pdf": "application/pdf",
-".gif": "image/gif",
-".csv": "text/csv; charset=utf-8",
-".mp4": "video/mp4",
-".mp3": "audio/mpeg",
-".zip": "application/zip",
-};
-let __aeDevHook = null;
-if (process.env.AETHER_DEV_HOOK) {
-try {
-const mod = await import(process.env.AETHER_DEV_HOOK);
-__aeDevHook = mod && (mod.default || mod);
-} catch (e) {
-console.error("[aether] Failed to load AETHER_DEV_HOOK:", e);
-}
-}
-const __aeMetrics = {
-startedAt: Date.now(),
-httpRequests: 0,
-httpErrors: 0,
-rpcCalls: 0,
-restCalls: 0,
-cacheHits: 0,
-cacheMisses: 0,
-rateLimited: 0,
-dbWrites: 0,
-latencies: [],
-latencyIdx: 0,
-routes: Object.create(null),
-};
-function __aeRecordMetric(method, pathname, status, durMs) {
-if (pathname === "/_aether/metrics") return;
-__aeMetrics.httpRequests += 1;
-if (status >= 400) __aeMetrics.httpErrors += 1;
-if (__aeMetrics.latencies.length < 512) __aeMetrics.latencies.push(durMs);
-else {
-__aeMetrics.latencies[__aeMetrics.latencyIdx] = durMs;
-__aeMetrics.latencyIdx = (__aeMetrics.latencyIdx + 1) % 512;
-}
-const key = `${method} ${pathname}`;
-__aeMetrics.routes[key] = (__aeMetrics.routes[key] || 0) + 1;
-}
-function __aeMetricsSnapshot() {
-const ws = __aeWsStats(null);
-const xs = __aeMetrics.latencies.slice().sort((a, b) => a - b);
-const avg = xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
-const p95 = xs.length ? xs[Math.min(xs.length - 1, Math.floor(xs.length * 0.95))] : 0;
-return {
-runtime: __aeRuntimeVersion,
-uptime_seconds: Number(((Date.now() - __aeMetrics.startedAt) / 1000).toFixed(2)),
-http_requests_total: __aeMetrics.httpRequests,
-http_errors_total: __aeMetrics.httpErrors,
-rpc_calls_total: __aeMetrics.rpcCalls,
-rest_calls_total: __aeMetrics.restCalls,
-cache_hits_total: __aeMetrics.cacheHits,
-cache_misses_total: __aeMetrics.cacheMisses,
-rate_limited_total: __aeMetrics.rateLimited,
-db_writes_total: __aeMetrics.dbWrites,
-ws_active_clients: ws.total,
-sse_active_clients: __aeLiveClients.size,
-http_duration_ms_avg: Number(avg.toFixed(3)),
-http_duration_ms_p95: Number(p95.toFixed(3)),
-routes: __aeMetrics.routes,
-};
-}
-function __aeMetricsPrometheus() {
-const s = __aeMetricsSnapshot();
-return [
-'# HELP aether_uptime_seconds Process uptime in seconds.',
-'# TYPE aether_uptime_seconds gauge',
-`aether_uptime_seconds ${s.uptime_seconds}`,
-'# HELP aether_http_requests_total Total HTTP requests handled.',
-'# TYPE aether_http_requests_total counter',
-`aether_http_requests_total ${s.http_requests_total}`,
-'# HELP aether_http_errors_total Total HTTP 4xx/5xx responses.',
-'# TYPE aether_http_errors_total counter',
-`aether_http_errors_total ${s.http_errors_total}`,
-'# HELP aether_rpc_calls_total Total typed RPC calls handled.',
-'# TYPE aether_rpc_calls_total counter',
-`aether_rpc_calls_total ${s.rpc_calls_total}`,
-'# HELP aether_rest_calls_total Total declarative REST/Webhook route calls handled.',
-'# TYPE aether_rest_calls_total counter',
-`aether_rest_calls_total ${s.rest_calls_total}`,
-'# HELP aether_cache_hits_total Response cache hits.',
-'# TYPE aether_cache_hits_total counter',
-`aether_cache_hits_total ${s.cache_hits_total}`,
-'# HELP aether_cache_misses_total Response cache misses.',
-'# TYPE aether_cache_misses_total counter',
-`aether_cache_misses_total ${s.cache_misses_total}`,
-'# HELP aether_rate_limited_total Requests rejected with HTTP 429.',
-'# TYPE aether_rate_limited_total counter',
-`aether_rate_limited_total ${s.rate_limited_total}`,
-'# HELP aether_db_writes_total Total committed database write mutations.',
-'# TYPE aether_db_writes_total counter',
-`aether_db_writes_total ${s.db_writes_total}`,
-'# HELP aether_ws_active_clients Currently connected WebSocket clients.',
-'# TYPE aether_ws_active_clients gauge',
-`aether_ws_active_clients ${s.ws_active_clients}`,
-'# HELP aether_sse_active_clients Currently connected Live SSE clients.',
-'# TYPE aether_sse_active_clients gauge',
-`aether_sse_active_clients ${s.sse_active_clients}`,
-'# HELP aether_http_duration_ms_avg Rolling average HTTP duration in milliseconds.',
-'# TYPE aether_http_duration_ms_avg gauge',
-`aether_http_duration_ms_avg ${s.http_duration_ms_avg}`,
-'# HELP aether_http_duration_ms_p95 Rolling 95th percentile HTTP duration in milliseconds.',
-'# TYPE aether_http_duration_ms_p95 gauge',
-`aether_http_duration_ms_p95 ${s.http_duration_ms_p95}`,
-"",
-].join("\n");
-}
-const __aeLogJson = process.env.AETHER_LOG === "json";
-const __aeReqPrefix = "ae-" + Date.now().toString(36) + "-";
-let __aeReqSeq = 0;
-function __aeNextReqId(incoming) {
-if (incoming) {
-const s = String(incoming).trim();
-if (/^[A-Za-z0-9_.:-]{1,128}$/.test(s)) return s;
-}
-return __aeReqPrefix + (++__aeReqSeq).toString(36);
-}
-function __aeAcceptsGzip(hdr) {
-return Boolean(hdr && /\bgzip\b/i.test(String(hdr)));
-}
-function __aeApplyMetaHeaders(hdrs, origin, reqId, dur) {
-if (__aeOrigins) {
-delete hdrs["Access-Control-Allow-Origin"];
-if (__aeOrigins.has(origin)) hdrs["Access-Control-Allow-Origin"] = origin;
-hdrs["Vary"] = hdrs["Vary"] ? hdrs["Vary"] + ", Origin" : "Origin";
-}
-if (!hdrs["X-Request-Id"]) hdrs["X-Request-Id"] = reqId;
-if (!hdrs["Server-Timing"]) hdrs["Server-Timing"] = `app;dur=${dur.toFixed(2)}`;
-return hdrs;
-}
-function __aeWriteHead(req, res, pathname, reqHrStart, reqId, code, hdrs) {
-const dur = Math.max(0, performance.now() - reqHrStart);
-if (!res.__aeMetricRecorded) {
-res.__aeMetricRecorded = true;
-__aeRecordMetric(req.method || "GET", pathname, Number(code) || 200, dur);
-}
-const merged = __aeApplyMetaHeaders(hdrs || {}, req.headers.origin, reqId, dur);
-return res.writeHead(code, merged);
-}
-function sendRawJson(res, status, jsonStr, extraHeaders = null) {
-const useGzip = jsonStr.length >= 1024 && __aeAcceptsGzip(res.__aeAcceptEnc);
-let body;
-let byteLen;
-if (useGzip) {
-body = __aeNodeZlib.gzipSync(Buffer.from(jsonStr, "utf8"), { level: 6 });
-byteLen = body.length;
-} else {
-body = jsonStr;
-byteLen = Buffer.byteLength(jsonStr);
-}
-const headers = {
-"Content-Type": "application/json; charset=utf-8",
-"Content-Length": String(byteLen),
-"X-Content-Type-Options": "nosniff",
-"X-Frame-Options": "DENY",
-"Referrer-Policy": "strict-origin-when-cross-origin",
-"Access-Control-Allow-Origin": "*",
-"Access-Control-Allow-Headers": "Content-Type, Authorization",
-"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-};
-if (useGzip) {
-headers["Content-Encoding"] = "gzip";
-headers["Vary"] = "Accept-Encoding";
-}
-if (extraHeaders) Object.assign(headers, extraHeaders);
-if (res.__aeMeta) {
-const m = res.__aeMeta;
-__aeWriteHead(m.req, res, m.pathname, m.start, m.reqId, status, headers);
-} else {
-res.writeHead(status, headers);
-}
-res.end(body);
-}
-function sendJson(res, status, payload, extraHeaders = null) {
-sendRawJson(res, status, JSON.stringify(payload), extraHeaders);
-}
-const __aeOpenApiBuf = Buffer.from(__aetherOpenApiJson, "utf8");
-const __aeOpenApiGzip = __aeNodeZlib.gzipSync(__aeOpenApiBuf, { level: 6 });
-const __aeOpenApiEtag = `W/"oa-${crypto.createHash("sha1").update(__aeOpenApiBuf).digest("hex").slice(0, 12)}"`;
-const __aeStaticCache = new Map();
-const __aeCompressibleExts = new Set([".html", ".js", ".mjs", ".css", ".json", ".svg", ".txt", ".md"]);
-function __ae_getStaticAsset(filePath) {
-let cached = __aeStaticCache.get(filePath);
-if (cached) return cached;
-const stat = __aeNodeFs.statSync(filePath);
-const raw = __aeNodeFs.readFileSync(filePath);
-const ext = path.extname(filePath);
-const mime = MIME[ext] || "application/octet-stream";
-const etag = `W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;
-const gzip = __aeCompressibleExts.has(ext) && raw.length >= 1024
-? __aeNodeZlib.gzipSync(raw, { level: 6 })
-: null;
-cached = { raw, gzip, etag, mime, ext };
-if (__aeStaticCache.size < 256) __aeStaticCache.set(filePath, cached);
-return cached;
-}
-const __aeRateBuckets = new Map();
-function __ae_checkRateLimit(key, rpm) {
-if (!rpm || rpm <= 0) return { ok: true, headers: null };
-const nowMs = Date.now();
-const windowMs = 60_000;
-let stamps = __aeRateBuckets.get(key);
-if (!stamps) {
-if (__aeRateBuckets.size > 4096) __aeRateBuckets.clear();
-stamps = [];
-__aeRateBuckets.set(key, stamps);
-}
-while (stamps.length > 0 && nowMs - stamps[0] >= windowMs) stamps.shift();
-if (stamps.length >= rpm) {
-const retryAfter = Math.max(1, Math.ceil((windowMs - (nowMs - stamps[0])) / 1000));
-return {
-ok: false,
-headers: {
-"Retry-After": String(retryAfter),
-"X-RateLimit-Limit": String(rpm),
-"X-RateLimit-Remaining": "0",
-},
-};
-}
-stamps.push(nowMs);
-return {
-ok: true,
-headers: {
-"X-RateLimit-Limit": String(rpm),
-"X-RateLimit-Remaining": String(Math.max(0, rpm - stamps.length)),
-},
-};
-}
-const __aeCache = new Map();
-let __aeDbWriteGen = 0;
-function __ae_cacheGet(key) {
-const entry = __aeCache.get(key);
-if (!entry) return null;
-if (entry.gen !== __aeDbWriteGen || Date.now() > entry.expiresAt) {
-__aeCache.delete(key);
-return null;
-}
-return entry;
-}
-function __ae_cacheSet(key, status, payload, ttlSecs, gen) {
-if (!ttlSecs || ttlSecs <= 0 || gen !== __aeDbWriteGen) return;
-if (__aeCache.size >= 500) {
-const first = __aeCache.keys().next().value;
-if (first !== undefined) __aeCache.delete(first);
-}
-__aeCache.set(key, { status, payload, gen, expiresAt: Date.now() + ttlSecs * 1000 });
-}
-const __AETHER_DOCS_HTML = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>${__aeCompilerName} API Explorer</title>
-<style>
-  :root{--bg:#0b0f19;--surface:#131a2a;--border:#23304d;--text:#eef2ff;--muted:#94a3b8;--accent:#6366f1;--ok:#10b981;--warn:#f59e0b;--err:#f43f5e}
-  *{box-sizing:border-box} body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
-  header{padding:20px 28px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;background:var(--surface)}
-  .title{font-size:20px;font-weight:700;display:flex;align-items:center;gap:10px}
-  .pill{font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(99,102,241,.2);color:#a5b4fc;font-weight:700}
-  .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  input,textarea{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:13px ui-monospace,SFMono-Regular,monospace}
-  a.btn,button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 13px;font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}
-  button.sec{background:var(--surface);border:1px solid var(--border);color:var(--text)}
-  main{max-width:1040px;margin:24px auto;padding:0 20px 60px;display:flex;flex-direction:column;gap:14px}
-  .op{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
-  .op-head{padding:12px 16px;display:flex;align-items:center;gap:10px;cursor:pointer;flex-wrap:wrap}
-  .m{font-size:11px;font-weight:800;padding:3px 8px;border-radius:6px;text-transform:uppercase;min-width:58px;text-align:center}
-  .m-get{background:rgba(16,185,129,.2);color:#6ee7b7}.m-post{background:rgba(99,102,241,.25);color:#a5b4fc}.m-put,.m-patch{background:rgba(245,158,11,.2);color:#fcd34d}.m-delete{background:rgba(244,63,94,.2);color:#fda4af}
-  .path{font:14px ui-monospace,SFMono-Regular,monospace;font-weight:600}
-  .meta{margin-left:auto;display:flex;gap:6px;font-size:11px;color:var(--muted)}
-  .tag{padding:2px 7px;border-radius:999px;border:1px solid var(--border)}
-  .op-body{display:none;padding:14px 16px;border-top:1px solid var(--border);gap:10px;flex-direction:column}
-  .op.open .op-body{display:flex}
-  pre{margin:0;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;font-size:12px;max-height:320px}
-</style>
-</head>
-<body>
-<header>
-  <div class="title"><span>✦</span><span id="api-title">${__aeCompilerName} API Explorer</span><span class="pill">OpenAPI 3.1</span></div>
-  <div class="bar">
-    <input id="bearer" placeholder="Bearer token (optional)" size="28" />
-    <a class="btn" href="/_aether/openapi.json" target="_blank">openapi.json</a>
-  </div>
-</header>
-<main id="ops">Loading OpenAPI schema...</main>
-<script>
-(async () => {
-  const spec = await (await fetch("/_aether/openapi.json")).json();
-  document.getElementById("api-title").textContent = (spec.info && spec.info.title) || "${__aeCompilerName} API Explorer";
-  const root = document.getElementById("ops");
-  root.innerHTML = "";
-  const entries = Object.entries(spec.paths || {});
-  entries.sort(([a], [b]) => (a.startsWith("/_aether/") === b.startsWith("/_aether/") ? a.localeCompare(b) : a.startsWith("/_aether/") ? 1 : -1));
-  for (const [path, methods] of entries) {
-    for (const [method, op] of Object.entries(methods)) {
-      const card = document.createElement("div");
-      card.className = "op";
-      const badges = [];
-      if (op.security) badges.push('<span class="tag">Bearer Auth</span>');
-      if (op["x-aether-rate-limit-rpm"]) badges.push('<span class="tag">' + op["x-aether-rate-limit-rpm"] + ' rpm</span>');
-      if (op["x-aether-cache-ttl"]) badges.push('<span class="tag">cache ' + op["x-aether-cache-ttl"] + 's</span>');
-      card.innerHTML = '<div class="op-head"><span class="m m-' + method + '">' + method + '</span><span class="path">' + path + '</span><div class="meta">' + badges.join("") + '</div></div>';
-      const body = document.createElement("div");
-      body.className = "op-body";
-      const urlInput = document.createElement("input");
-      urlInput.value = path;
-      body.appendChild(urlInput);
-      let reqArea = null;
-      if (["post","put","patch"].includes(method)) {
-        reqArea = document.createElement("textarea");
-        reqArea.rows = 3;
-        reqArea.value = path.startsWith("/_aether/rpc/") ? '{"args": []}' : '{}';
-        body.appendChild(reqArea);
-      }
-      const btn = document.createElement("button");
-      btn.textContent = "Send " + method.toUpperCase();
-      const out = document.createElement("pre");
-      out.textContent = "// Response will appear here";
-      btn.onclick = async () => {
-        const headers = {};
-        const tok = document.getElementById("bearer").value.trim();
-        if (tok) headers["Authorization"] = "Bearer " + tok;
-        const init = { method: method.toUpperCase(), headers };
-        if (reqArea) { headers["Content-Type"] = "application/json"; init.body = reqArea.value; }
-        const t0 = performance.now();
-        const r = await fetch(urlInput.value, init);
-        const txt = await r.text();
-        const ms = Math.round(performance.now() - t0);
-        let fmt = txt;
-        try { fmt = JSON.stringify(JSON.parse(txt), null, 2); } catch (_) {}
-        const cacheHdr = r.headers.get("x-aether-cache");
-        out.textContent = "HTTP " + r.status + " (" + ms + "ms)" + (cacheHdr ? " [cache: " + cacheHdr + "]" : "") + "\n\n" + fmt;
-      };
-      body.appendChild(btn);
-      body.appendChild(out);
-      card.querySelector(".op-head").onclick = () => card.classList.toggle("open");
-      card.appendChild(body);
-      root.appendChild(card);
-    }
-  }
-})();
-</script>
-</body>
-</html>`;
-function __ae_cronFieldMatches(field, val, isDow) {
-for (const part of String(field).split(",")) {
-const [base, stepStr] = part.split("/");
-const step = stepStr ? Number(stepStr) : 1;
-if (!Number.isInteger(step) || step <= 0) continue;
-const check = (n) => (isDow && n === 7 ? 0 : n);
-if (base === "*") {
-if (val % step === 0) return true;
-} else if (base.includes("-")) {
-const [aStr, bStr] = base.split("-");
-const a = Number(aStr);
-const b = Number(bStr);
-for (let x = a; x <= b; x += step) {
-if (check(x) === val) return true;
-}
-} else {
-const n = Number(base);
-if (stepStr) {
-if (val >= n && (val - n) % step === 0) return true;
-} else if (check(n) === val) {
-return true;
-}
-}
-}
-return false;
-}
-function __ae_cronMatches(expr, date) {
-const parts = String(expr).trim().split(/\s+/);
-if (parts.length !== 5) return false;
-return (
-__ae_cronFieldMatches(parts[0], date.getMinutes(), false) &&
-__ae_cronFieldMatches(parts[1], date.getHours(), false) &&
-__ae_cronFieldMatches(parts[2], date.getDate(), false) &&
-__ae_cronFieldMatches(parts[3], date.getMonth() + 1, false) &&
-__ae_cronFieldMatches(parts[4], date.getDay(), true)
-);
-}
-const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB RPC body limit
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MiB binary upload limit
-const UPLOAD_ACCESS = process.env.ORKALIO_UPLOAD_ACCESS ?? "public";
-if (UPLOAD_ACCESS !== "public" && UPLOAD_ACCESS !== "private") {
-throw new Error("ORKALIO_UPLOAD_ACCESS must be public or private");
-}
-const UPLOADS_DIR = process.env.AETHER_UPLOADS_DIR
-? path.resolve(process.env.AETHER_UPLOADS_DIR)
-: process.env.AETHER_DB_MEMORY === "1"
-? path.join(path.resolve(process.env.TMPDIR || "/tmp"), `aether-uploads-${process.pid}`)
-: path.resolve(__dirname, "../data/uploads");
-function readBodyBuffer(req, maxBytes = MAX_UPLOAD_BYTES) {
-return new Promise((resolve, reject) => {
-const chunks = [];
-let size = 0;
-let aborted = false;
-req.on("data", (chunk) => {
-if (aborted) return;
-const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-size += buf.length;
-if (size > maxBytes) {
-aborted = true;
-const err = new Error("Payload too large");
-err.statusCode = 413;
-chunks.length = 0;
-reject(err);
-return;
-}
-chunks.push(buf);
-});
-req.on("end", () => { if (!aborted) resolve(Buffer.concat(chunks)); });
-req.on("error", (e) => { if (!aborted) reject(e); });
-});
-}
-function __aeParseMultipartFile(buf, contentType) {
-const m = /boundary=(?:"([^"]+)"|([^\s;]+))/i.exec(String(contentType || ""));
-if (!m) return null;
-const boundary = Buffer.from("--" + (m[1] || m[2]));
-let pos = buf.indexOf(boundary);
-while (pos >= 0) {
-pos += boundary.length;
-if (buf[pos] === 0x2d && buf[pos + 1] === 0x2d) break;
-if (buf[pos] === 0x0d && buf[pos + 1] === 0x0a) pos += 2;
-const hdrEnd = buf.indexOf(Buffer.from("\r\n\r\n"), pos);
-if (hdrEnd < 0) break;
-const hdrText = buf.subarray(pos, hdrEnd).toString("utf8");
-const nextBoundary = buf.indexOf(boundary, hdrEnd + 4);
-const dataEnd = nextBoundary >= 2 ? nextBoundary - 2 : buf.length;
-const fnMatch = /filename="([^"]+)"/i.exec(hdrText);
-if (fnMatch) {
-const ctMatch = /content-type:\s*([^\r\n;]+)/i.exec(hdrText);
-return {
-filename: fnMatch[1],
-contentType: ctMatch ? ctMatch[1].trim() : "application/octet-stream",
-data: buf.subarray(hdrEnd + 4, Math.max(hdrEnd + 4, dataEnd)),
-};
-}
-pos = nextBoundary;
-}
-return null;
-}
-function __aeUploadDirectory(req, res) {
-if (UPLOAD_ACCESS === "public") return UPLOADS_DIR;
-res.setHeader("Cache-Control", "private, no-store");
-res.setHeader("Vary", "Authorization");
-const user = extractBearerUser(req);
-if (!user || !user.id) {
-sendJson(res, 401, { error: "Sign in to access files" });
-return null;
-}
-const owner = crypto.createHash("sha256").update(user.id).digest("hex");
-return path.join(UPLOADS_DIR, ".private", owner);
-}
-function __aeSaveUploadedFile(directory, filename, dataBuf, contentType) {
-__aeNodeFs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-const rawName = path.basename(String(filename || "upload.bin"));
-const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, "_").slice(0, 80) || "upload.bin";
-const hash = UPLOAD_ACCESS === "private" ? crypto.randomBytes(16).toString("hex")
-: crypto.createHash("sha256").update(dataBuf).digest("hex").slice(0, 16);
-const key = `${hash}-${safeName}`;
-const fullPath = path.join(directory, key);
-__aeNodeFs.writeFileSync(fullPath, dataBuf, { mode: 0o600 });
-const ext = path.extname(safeName).toLowerCase();
-const mime = contentType && contentType !== "application/octet-stream"
-? contentType
-: (MIME[ext] || "application/octet-stream");
-return { ok: true, id: key, filename: safeName, url: `/_aether/files/${key}`, size: dataBuf.length, content_type: mime };
-}
-function readBody(req) {
-return new Promise((resolve, reject) => {
-const chunks = [];
-let size = 0;
-let aborted = false;
-req.on("data", (chunk) => {
-if (aborted) return;
-const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-size += buf.length;
-if (size > MAX_BODY_BYTES) {
-aborted = true;
-const err = new Error("Payload too large");
-err.statusCode = 413;
-reject(err);
-return;
-}
-chunks.push(buf);
-});
-req.on("end", () => { if (!aborted) resolve(Buffer.concat(chunks).toString("utf8")); });
-req.on("error", (e) => { if (!aborted) reject(e); });
-});
-}
-function extractBearerUser(req) {
-const header = String(req.headers["authorization"] || "");
-if (!header.toLowerCase().startsWith("bearer ")) return null;
-const token = header.slice(7).trim();
-return token ? __aeVerifyToken(token) : null;
-}
-const __aeCloudSync = (() => {
-const rawUrl = String(process.env.AETHER_DB_URL || process.env.TURSO_DATABASE_URL || "").trim();
-const token = String(process.env.AETHER_DB_TOKEN || process.env.TURSO_AUTH_TOKEN || "").trim();
-if (db.driver === "postgres" || !rawUrl || process.env.AETHER_DB_MEMORY === "1") {
-return { enabled: false, mode: "local", pushed: 0, errors: 0, hydrate: async () => {}, enqueue() {}, flush: async () => {} };
-}
-const httpBase = rawUrl.replace(/^libsql:\/\//i, "https://").replace(/\/+$/, "");
-const endpoint = `${httpBase}/v2/pipeline`;
-let hydrating = false;
-let readyPromise = null;
-let pushed = 0;
-let errors = 0;
-let queue = Promise.resolve();
-async function execPipeline(stmts) {
-const requests = stmts.map((s) => ({
-type: "execute",
-stmt: s.args ? { sql: s.sql, args: s.args.map((a) => ({ type: "text", value: String(a) })) } : { sql: s.sql },
-}));
-requests.push({ type: "close" });
-const hdrs = { "Content-Type": "application/json" };
-if (token) hdrs["Authorization"] = `Bearer ${token}`;
-const res = await fetch(endpoint, { method: "POST", headers: hdrs, body: JSON.stringify({ requests }) });
-if (!res.ok) throw new Error(`LibSQL HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
-return res.json();
-}
-return {
-enabled: true,
-mode: "libsql-http",
-get pushed() { return pushed; },
-get errors() { return errors; },
-get ready() { return readyPromise; },
-hydrate() {
-if (readyPromise) return readyPromise;
-readyPromise = (async () => {
-const models = Object.keys(__aetherSchema || {});
-if (models.length === 0) return;
-hydrating = true;
-try {
-const stmts = [];
-for (const m of models) {
-stmts.push({ sql: `CREATE TABLE IF NOT EXISTS "${m}" (id TEXT PRIMARY KEY, _json TEXT NOT NULL)` });
-stmts.push({ sql: `SELECT id, _json FROM "${m}"` });
-}
-const data = await execPipeline(stmts);
-const results = Array.isArray(data && data.results) ? data.results : [];
-for (let i = 0; i < models.length; i++) {
-const m = models[i];
-const sel = results[i * 2 + 1];
-const rows = sel && sel.response && sel.response.result && Array.isArray(sel.response.result.rows)
-? sel.response.result.rows
-: [];
-for (const row of rows) {
-const rawJson = row[1] && row[1].value !== undefined ? row[1].value : row[1];
-if (typeof rawJson === "string") {
-try { db.upsert(m, JSON.parse(rawJson)); } catch (_) {}
-}
-}
-}
-} catch (e) {
-errors += 1;
-console.error("[aether] cloud DB hydrate warning:", e && e.message ? e.message : e);
-} finally {
-hydrating = false;
-readyPromise = null;
-}
-})();
-return readyPromise;
-},
-enqueue(models) {
-if (hydrating || !Array.isArray(models) || models.length === 0) return;
-const snapshot = models.map((m) => ({ name: m, rows: db.all(m) }));
-queue = queue.then(async () => {
-try {
-const stmts = [];
-for (const { name, rows } of snapshot) {
-stmts.push({ sql: `CREATE TABLE IF NOT EXISTS "${name}" (id TEXT PRIMARY KEY, _json TEXT NOT NULL)` });
-stmts.push({ sql: `DELETE FROM "${name}"` });
-for (const row of rows) {
-stmts.push({
-sql: `INSERT OR REPLACE INTO "${name}" (id, _json) VALUES (?, ?)`,
-args: [String(row.id), JSON.stringify(row)],
-});
-}
-}
-await execPipeline(stmts);
-pushed += 1;
-} catch (e) {
-errors += 1;
-console.error("[aether] cloud DB sync error:", e && e.message ? e.message : e);
-}
-});
-},
-async flush() { await queue; },
-};
-})();
-const __aeLiveClients = new Set();
-let __aeLiveSeq = 0;
-if (db && typeof db.__onChange === "function") {
-db.__onChange((models) => {
-__aeDbWriteGen += 1;
-__aeMetrics.dbWrites += 1;
-__aeCache.clear();
-__aeCloudSync.enqueue(models);
-__aeLiveSeq += 1;
-for (const client of __aeLiveClients) {
-const hit = client.filter ? models.filter((m) => client.filter.has(m)) : models;
-if (hit.length === 0) continue;
-try {
-client.res.write(`event: change\ndata: ${JSON.stringify({ models: hit, seq: __aeLiveSeq })}\n\n`);
-} catch (_) {
-__aeLiveClients.delete(client);
-}
-}
-});
-}
-setInterval(() => {
-for (const client of __aeLiveClients) {
-try { client.res.write(": ping\n\n"); } catch (_) { __aeLiveClients.delete(client); }
-}
-}, 25000).unref();
-function __ae_reqCtx(req, pathname) {
-const xff = req.headers["x-forwarded-for"];
-const fwd = xff ? String(xff).split(",")[0].trim() : "";
-const ip = fwd || (req.socket && req.socket.remoteAddress) || "127.0.0.1";
-return { headers: req.headers || {}, method: req.method || "GET", path: pathname || "/", ip };
-}
-const __aeHandleHttp = async (req, res) => {
-if (__aeCloudSync.ready) { try { await __aeCloudSync.ready; } catch (_) {} }
-const __reqHrStart = performance.now();
-const __reqId = __aeNextReqId(req.headers["x-request-id"]);
-res.__aeAcceptEnc = req.headers["accept-encoding"] || "";
-const rawUrl = req.url || "/";
-const qIdx = rawUrl.indexOf("?");
-let pathname = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
-const search = qIdx === -1 ? "" : rawUrl.slice(qIdx);
-if (pathname.charCodeAt(1) === 95 && pathname.startsWith("/_orkalio/")) {
-pathname = "/_aether/" + pathname.slice(10);
-}
-let __cachedUrl = null;
-const getUrl = () => __cachedUrl || (__cachedUrl = new URL(pathname + search, "http://localhost"));
-res.__aeMeta = { req, pathname, start: __reqHrStart, reqId: __reqId };
-const writeHead = (code, hdrs) => __aeWriteHead(req, res, pathname, __reqHrStart, __reqId, code, hdrs);
-if (__aeLogJson) {
-res.on("finish", () => {
-const ctx = __ae_reqCtx(req, pathname);
-console.log(JSON.stringify({
-ts: new Date().toISOString(),
-request_id: __reqId,
-method: ctx.method,
-path: ctx.path,
-status: res.statusCode,
-duration_ms: Number((performance.now() - __reqHrStart).toFixed(2)),
-ip: ctx.ip,
-}));
-});
-}
-if (!__aeOriginAllowed(req.headers.origin)) {
-sendJson(res, 403, {error: "Origin not allowed"});
-return;
-}
-if (req.method === "OPTIONS") {
-writeHead(204, {
-"Access-Control-Allow-Origin": "*",
-"Access-Control-Allow-Headers": "Content-Type, Authorization",
-"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-});
-res.end();
-return;
-}
-if (__aeDevHook && typeof __aeDevHook.handleRequest === "function") {
-const handled = await __aeDevHook.handleRequest(req, res, getUrl());
-if (handled) return;
-}
-if (pathname.charCodeAt(1) === 95) {
-if (pathname === "/_aether/health") {
-const wsStats = __aeWsStats(null);
-sendJson(res, 200, {
-ok: true,
-runtime: __aeRuntimeVersion,
-db_driver: db.driver,
-cloud_sync: __aeCloudSync.mode,
-cloud_sync_pushed: __aeCloudSync.pushed,
-cloud_sync_errors: __aeCloudSync.errors,
-live_clients: __aeLiveClients.size,
-ws_clients: wsStats.total,
-services: Object.keys(__aetherServices),
-http_routes: __aetherHttpRoutes.length,
-jobs: __aetherJobs.length,
-workers: __aetherWorkers.length,
-openapi: "/_aether/openapi.json",
-docs: "/_aether/docs",
-metrics: "/_aether/metrics",
-queues: "/_aether/queues",
-mailbox: "/_aether/mailbox",
-ws: "/_aether/ws",
-upload: "/_aether/upload",
-});
-return;
-}
-if (pathname === "/_aether/queues" && req.method === "GET") {
-sendJson(res, 200, await __ae_queue_stats(), { "Cache-Control": "no-store" });
-return;
-}
-if (pathname === "/_aether/mailbox" && req.method === "GET") {
-sendJson(res, 200, { count: __aeMailbox.length, messages: __aeMailbox }, { "Cache-Control": "no-store" });
-return;
-}
-if (pathname === "/_aether/metrics" && req.method === "GET") {
-const wantJson = getUrl().searchParams.get("format") === "json"
-|| String(req.headers["accept"] || "").includes("application/json");
-if (wantJson) {
-sendJson(res, 200, __aeMetricsSnapshot(), { "Cache-Control": "no-store" });
-} else {
-const text = __aeMetricsPrometheus();
-writeHead(200, {
-"Content-Type": "text/plain; version=0.0.4; charset=utf-8",
-"Content-Length": String(Buffer.byteLength(text)),
-"Cache-Control": "no-store",
-"Access-Control-Allow-Origin": "*",
-});
-res.end(text);
-}
-return;
-}
-if (pathname === "/_aether/upload" && req.method === "POST") {
-const directory = __aeUploadDirectory(req, res);
-if (!directory) return;
-try {
-const ct = String(req.headers["content-type"] || "application/octet-stream");
-const multipart = ct.toLowerCase().includes("multipart/form-data");
-const rawBuf = await readBodyBuffer(req, MAX_UPLOAD_BYTES + (multipart ? 16 * 1024 : 0));
-if (rawBuf.length === 0) {
-sendJson(res, 400, { error: "Empty upload payload" });
-return;
-}
-if (multipart) {
-const part = __aeParseMultipartFile(rawBuf, ct);
-if (!part || !part.data || part.data.length === 0) {
-sendJson(res, 400, { error: "Multipart upload missing file part" });
-return;
-}
-if (part.data.length > MAX_UPLOAD_BYTES) {
-sendJson(res, 413, { error: "Uploaded file exceeds 5 MiB limit" });
-return;
-}
-sendJson(res, 201, __aeSaveUploadedFile(directory, part.filename, part.data, part.contentType));
-return;
-}
-if (ct.toLowerCase().includes("application/json")) {
-const parsed = JSON.parse(rawBuf.toString("utf8"));
-const b64 = String(parsed.data_base64 || parsed.data || "").replace(/^data:[^;]+;base64,/, "");
-if (!b64) {
-sendJson(res, 400, { error: "JSON upload requires 'data_base64'" });
-return;
-}
-const dataBuf = Buffer.from(b64, "base64");
-if (dataBuf.length > MAX_UPLOAD_BYTES) {
-sendJson(res, 413, { error: "Uploaded file exceeds 5 MiB limit" });
-return;
-}
-sendJson(res, 201, __aeSaveUploadedFile(directory, parsed.filename || "upload.bin", dataBuf, parsed.content_type || "application/octet-stream"));
-return;
-}
-const headerName = String(req.headers["x-filename"] || getUrl().searchParams.get("filename") || "upload.bin");
-sendJson(res, 201, __aeSaveUploadedFile(directory, headerName, rawBuf, ct.split(";")[0].trim()));
-} catch (e) {
-if (e && e.statusCode === 413) {
-sendJson(res, 413, { error: "Uploaded file exceeds 5 MiB limit" });
-return;
-}
-sendJson(res, 400, { error: "Upload failed" });
-}
-return;
-}
-if (pathname.startsWith("/_aether/files/") && req.method === "GET") {
-const directory = __aeUploadDirectory(req, res);
-if (!directory) return;
-const rawKey = pathname.slice("/_aether/files/".length);
-if (!/^(?:[a-f0-9]{16}|[a-f0-9]{32})-[a-zA-Z0-9._-]{1,80}$/.test(rawKey) || rawKey.includes("..")) {
-sendJson(res, 400, { error: "Invalid file key" });
-return;
-}
-const target = path.join(directory, rawKey);
-if (!__aeNodeFs.existsSync(target) || __aeNodeFs.statSync(target).isDirectory()) {
-sendJson(res, 404, { error: "File not found" });
-return;
-}
-const buf = __aeNodeFs.readFileSync(target);
-if (UPLOAD_ACCESS === "private") {
-writeHead(200, {
-"Content-Type": "application/octet-stream",
-"Content-Disposition": 'attachment; filename="' + rawKey.slice(rawKey.indexOf("-") + 1) + '"',
-"Content-Length": String(buf.length),
-"X-Content-Type-Options": "nosniff",
-"Access-Control-Allow-Origin": "*"
-});
-res.end(buf);
-return;
-}
-const etag = `W/"f-${rawKey.slice(0, 16)}-${buf.length}"`;
-if (req.headers["if-none-match"] === etag) {
-writeHead(304, { ETag: etag, "Access-Control-Allow-Origin": "*" });
-res.end();
-return;
-}
-const ext = path.extname(rawKey).toLowerCase();
-writeHead(200, {
-"Content-Type": MIME[ext] || "application/octet-stream",
-"Content-Length": String(buf.length),
-"ETag": etag,
-"Cache-Control": "public, max-age=31536000, immutable",
-"X-Content-Type-Options": "nosniff",
-"Access-Control-Allow-Origin": "*",
-});
-res.end(buf);
-return;
-}
-if (pathname === "/_aether/ws/stats" && req.method === "GET") {
-sendJson(res, 200, __aeWsStats(getUrl().searchParams.get("channel")));
-return;
-}
-if (pathname === "/_aether/ws/publish" && req.method === "POST") {
-try {
-const raw = await readBody(req);
-const parsed = raw ? JSON.parse(raw) : {};
-const ch = String(parsed.channel || "default");
-const payload = String(parsed.payload ?? "");
-const recipients = __aeWsBroadcast(ch, payload);
-sendJson(res, 200, { ok: true, channel: ch, recipients });
-} catch (e) {
-sendJson(res, 400, { error: String(e && e.message ? e.message : "Invalid JSON") });
-}
-return;
-}
-if (pathname === "/_aether/openapi.json") {
-if (req.headers["if-none-match"] === __aeOpenApiEtag) {
-writeHead(304, { ETag: __aeOpenApiEtag, "Access-Control-Allow-Origin": "*" });
-res.end();
-return;
-}
-const acceptGzip = __aeAcceptsGzip(res.__aeAcceptEnc);
-const body = acceptGzip ? __aeOpenApiGzip : __aeOpenApiBuf;
-const hdrs = {
-"Content-Type": "application/json; charset=utf-8",
-"Content-Length": String(body.length),
-"ETag": __aeOpenApiEtag,
-"Cache-Control": "public, max-age=60",
-"X-Content-Type-Options": "nosniff",
-"Access-Control-Allow-Origin": "*",
-};
-if (acceptGzip) {
-hdrs["Content-Encoding"] = "gzip";
-hdrs["Vary"] = "Accept-Encoding";
-}
-writeHead(200, hdrs);
-res.end(body);
-return;
-}
-if (pathname === "/_aether/docs") {
-writeHead(200, {
-"Content-Type": "text/html; charset=utf-8",
-"Content-Length": String(Buffer.byteLength(__AETHER_DOCS_HTML)),
-"X-Content-Type-Options": "nosniff",
-"Referrer-Policy": "strict-origin-when-cross-origin",
-});
-res.end(__AETHER_DOCS_HTML);
-return;
-}
-if (pathname === "/_aether/events") {
-if (req.method !== "GET") {
-sendJson(res, 405, { error: "Method Not Allowed: /_aether/events requires GET" });
-return;
-}
-const rawModels = getUrl().searchParams.get("models");
-const filter = rawModels
-? new Set(rawModels.split(",").map((s) => s.trim()).filter(Boolean))
-: null;
-writeHead(200, {
-"Content-Type": "text/event-stream; charset=utf-8",
-"Cache-Control": "no-cache, no-transform",
-"Connection": "keep-alive",
-"X-Accel-Buffering": "no",
-"Access-Control-Allow-Origin": "*",
-});
-res.write(": connected\n\n");
-const client = { res, filter };
-__aeLiveClients.add(client);
-req.on("close", () => __aeLiveClients.delete(client));
-return;
-}
-if (pathname.startsWith("/_aether/rpc/")) {
-if (req.method !== "POST") {
-sendJson(res, 405, { error: "Method Not Allowed: RPC endpoints require POST" });
-return;
-}
-const contentType = String(req.headers["content-type"] || "").toLowerCase();
-if (!contentType.includes("application/json")) {
-sendJson(res, 415, { error: "Content-Type must be application/json" });
-return;
-}
-const parts = pathname.slice("/_aether/rpc/".length).split("/");
-const [svcName, methodName] = parts;
-const svc = Object.prototype.hasOwnProperty.call(__aetherServices, svcName)
-? __aetherServices[svcName]
-: null;
-if (!svc || !Object.prototype.hasOwnProperty.call(svc, methodName) || typeof svc[methodName] !== "function") {
-sendJson(res, 404, { error: `Unknown RPC endpoint ${svcName}.${methodName}` });
-return;
-}
-const reqUser = __aeNeedsReqStore ? extractBearerUser(req) : null;
-const requiredAuth = __aetherAuthMeta[`${svcName}.${methodName}`];
-if (requiredAuth === "user" || requiredAuth === "admin") {
-if (!reqUser) {
-sendJson(res, 401, { error: "No autorizado: token ausente o inválido" });
-return;
-}
-if (requiredAuth === "admin" && reqUser.role !== "admin") {
-sendJson(res, 403, { error: "Acceso denegado: se requiere rol admin" });
-return;
-}
-}
-try {
-const raw = await readBody(req);
-let parsed;
-try {
-parsed = raw ? JSON.parse(raw) : { args: [] };
-} catch (_) {
-sendJson(res, 400, { error: "Invalid JSON body" });
-return;
-}
-const rpcKey = `${svcName}.${methodName}`;
-const policy = Object.prototype.hasOwnProperty.call(__aetherPolicy, rpcKey) ? __aetherPolicy[rpcKey] : null;
-const reqCtx = (policy && policy.rateLimit > 0) || __aeNeedsReqStore ? __ae_reqCtx(req, pathname) : null;
-let extraHdrs = null;
-if (policy && policy.rateLimit > 0) {
-const rl = __ae_checkRateLimit(`${reqCtx.ip}:rpc:${rpcKey}`, policy.rateLimit);
-if (rl.headers) extraHdrs = Object.assign({}, rl.headers);
-if (!rl.ok) {
-__aeMetrics.rateLimited += 1;
-sendJson(res, 429, { error: "Too Many Requests" }, extraHdrs);
-return;
-}
-}
-const cacheKey = policy && policy.cacheTtl > 0
-? `rpc:${rpcKey}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}:${raw}`
-: null;
-if (cacheKey) {
-const hit = __ae_cacheGet(cacheKey);
-if (hit) {
-__aeMetrics.cacheHits += 1;
-__aeMetrics.rpcCalls += 1;
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "HIT";
-sendJson(res, hit.status, hit.payload, extraHdrs);
-return;
-}
-}
-const rpcMeta = Object.prototype.hasOwnProperty.call(__aetherRpc, rpcKey) ? __aetherRpc[rpcKey] : null;
-let args;
-try {
-args = __ae_rpcArguments(rpcMeta, parsed);
-} catch (e) {
-const msg = `Invalid RPC arguments for ${rpcKey}: ${e && e.message ? e.message : e}`;
-if (rpcMeta && rpcMeta.result) {
-sendJson(res, 200, { result: err(msg) });
-} else {
-sendJson(res, 400, { error: msg });
-}
-return;
-}
-const genBefore = __aeDbWriteGen;
-__aeMetrics.rpcCalls += 1;
-const result = __aeNeedsReqStore
-? await __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[methodName](...args))
-: await svc[methodName](...args);
-const payload = { result };
-if (cacheKey) {
-__aeMetrics.cacheMisses += 1;
-__ae_cacheSet(cacheKey, 200, payload, policy.cacheTtl, genBefore);
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "MISS";
-}
-sendJson(res, 200, payload, extraHdrs);
-} catch (e) {
-if (e && e.statusCode === 413) {
-sendJson(res, 413, { error: "Request payload exceeds 1 MiB limit" });
-return;
-}
-if (e && (e.statusCode === 401 || e.statusCode === 403)) {
-sendJson(res, e.statusCode, { error: e.message || "Unauthorized" });
-return;
-}
-const failure = __ae_dataFailure(e);
-if (failure) {
-sendJson(res, failure.status, { error: failure.message });
-return;
-}
-console.error("[aether] RPC error:", e);
-sendJson(res, 500, { error: "Internal RPC error" });
-}
-return;
-}
-}
-if (__aetherHttpRoutes.length > 0) {
-const matched = __ae_matchRoute(__ae_httpTable, pathname, req.method || "GET");
-if (matched.route) {
-const r = matched.route;
-const reqUser = (__aeNeedsReqStore || r.auth) ? extractBearerUser(req) : null;
-if (r.auth === "user" || r.auth === "admin") {
-if (!reqUser) {
-sendJson(res, 401, { error: "No autorizado: token ausente o inválido" });
-return;
-}
-if (r.auth === "admin" && reqUser.role !== "admin") {
-sendJson(res, 403, { error: "Acceso denegado: se requiere rol admin" });
-return;
-}
-}
-try {
-const reqCtx = (r.rateLimit > 0 || __aeNeedsReqStore) ? __ae_reqCtx(req, pathname) : null;
-let extraHdrs = null;
-if (r.rateLimit > 0) {
-const rl = __ae_checkRateLimit(`${reqCtx.ip}:http:${r.method}:${r.path}`, r.rateLimit);
-if (rl.headers) extraHdrs = Object.assign({}, rl.headers);
-if (!rl.ok) {
-__aeMetrics.rateLimited += 1;
-sendJson(res, 429, { error: "Too Many Requests" }, extraHdrs);
-return;
-}
-}
-const cacheKey = r.cacheTtl > 0 && r.method === "GET"
-? `http:${pathname}${search}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}`
-: null;
-if (cacheKey) {
-const hit = __ae_cacheGet(cacheKey);
-if (hit) {
-__aeMetrics.cacheHits += 1;
-__aeMetrics.restCalls += 1;
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "HIT";
-if (typeof hit.payload === "string") sendRawJson(res, hit.status, hit.payload, extraHdrs);
-else sendJson(res, hit.status, hit.payload, extraHdrs);
-return;
-}
-}
-let rawBody = "";
-let parsedJson = undefined;
-if (r.method === "POST" || r.method === "PUT" || r.method === "PATCH") {
-rawBody = await readBody(req);
-if (!r.rawBodyOnly && rawBody.trim().length > 0) {
-try {
-parsedJson = JSON.parse(rawBody);
-} catch (_) {
-sendJson(res, 400, { error: "Invalid JSON body" });
-return;
-}
-}
-}
-let args;
-try {
-args = r.extract(matched.params, r.usesQuery ? getUrl() : null, rawBody, parsedJson);
-} catch (e) {
-sendJson(res, 400, { error: String((e && e.message) || e) });
-return;
-}
-const genBefore = __aeDbWriteGen;
-__aeMetrics.restCalls += 1;
-const svc = __aetherServices[r.service];
-const result = __aeNeedsReqStore
-? await __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[r.fnName](...args))
-: await svc[r.fnName](...args);
-const {status: outStatus, json: outJson} = __ae_httpResponseJson(r, result);
-if (cacheKey && outStatus === 200) {
-__aeMetrics.cacheMisses += 1;
-__ae_cacheSet(cacheKey, outStatus, outJson, r.cacheTtl, genBefore);
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "MISS";
-}
-sendRawJson(res, outStatus, outJson, extraHdrs);
-} catch (e) {
-if (e && e.statusCode === 413) {
-sendJson(res, 413, { error: "Request payload exceeds 1 MiB limit" });
-return;
-}
-if (e && (e.statusCode === 401 || e.statusCode === 403)) {
-sendJson(res, e.statusCode, { error: e.message || "Unauthorized" });
-return;
-}
-const failure = __ae_dataFailure(e);
-if (failure) {
-sendJson(res, failure.status, { error: failure.message });
-return;
-}
-console.error("[aether] HTTP route error:", e);
-sendJson(res, 500, { error: "Internal server error" });
-}
-return;
-} else if (matched.allowedMethods.length > 0) {
-sendJson(
-res,
-405,
-{ error: `Method Not Allowed: ${req.method} ${pathname}` },
-{ Allow: matched.allowedMethods.join(", ") }
-);
-return;
-}
-}
-if (req.method !== "GET" && req.method !== "HEAD") {
-sendJson(res, 404, {
-error: `No route for ${req.method} ${pathname}`,
-routes: __aetherHttpRoutes.map((r) => `${r.method} ${r.path}`),
-});
-return;
-}
-let relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-let filePath = path.resolve(WEB_DIR, relPath);
-const insideWeb = filePath === WEB_DIR || filePath.startsWith(WEB_DIR + path.sep);
-if (!insideWeb || !__aeNodeFs.existsSync(filePath) || __aeNodeFs.statSync(filePath).isDirectory()) {
-filePath = path.join(WEB_DIR, "index.html");
-}
-if (__aeNodeFs.existsSync(filePath)) {
-const ext = path.extname(filePath);
-if (__aeDevHook) {
-if (ext === ".html" && typeof __aeDevHook.transformHtml === "function") {
-const html = __aeDevHook.transformHtml(__aeNodeFs.readFileSync(filePath, "utf8"));
-writeHead(200, { "Content-Type": MIME[ext] || "text/html; charset=utf-8" });
-res.end(html);
-return;
-}
-writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
-__aeNodeFs.createReadStream(filePath).pipe(res);
-return;
-}
-const asset = __ae_getStaticAsset(filePath);
-if (req.headers["if-none-match"] === asset.etag) {
-writeHead(304, { ETag: asset.etag });
-res.end();
-return;
-}
-const useGzip = Boolean(asset.gzip && __aeAcceptsGzip(res.__aeAcceptEnc));
-const body = useGzip ? asset.gzip : asset.raw;
-const hdrs = {
-"Content-Type": asset.mime,
-"Content-Length": String(body.length),
-"ETag": asset.etag,
-"Cache-Control": asset.ext === ".html" ? "no-cache" : "public, max-age=300",
-"X-Content-Type-Options": "nosniff",
-"Referrer-Policy": "strict-origin-when-cross-origin",
-};
-if (useGzip) {
-hdrs["Content-Encoding"] = "gzip";
-hdrs["Vary"] = "Accept-Encoding";
-}
-writeHead(200, hdrs);
-res.end(body);
-} else {
-writeHead(404, { "Content-Type": "text/plain" });
-res.end("Not found");
-}
-};
-function __aeWsEncodeText(text) {
-const payload = Buffer.from(String(text), "utf8");
-const len = payload.length;
-if (len < 126) return Buffer.concat([Buffer.from([0x81, len]), payload]);
-if (len < 65536) {
-const hdr = Buffer.alloc(4);
-hdr[0] = 0x81; hdr[1] = 126; hdr.writeUInt16BE(len, 2);
-return Buffer.concat([hdr, payload]);
-}
-const hdr = Buffer.alloc(10);
-hdr[0] = 0x81; hdr[1] = 127; hdr.writeBigUInt64BE(BigInt(len), 2);
-return Buffer.concat([hdr, payload]);
-}
-function __aeNodeWsUpgrade(req, socket) {
-const url = new URL(req.url || "/", "http://localhost");
-if (url.pathname.startsWith("/_orkalio/")) url.pathname = "/_aether/" + url.pathname.slice(10);
-if (url.pathname !== "/_aether/ws" || !__aeOriginAllowed(req.headers.origin)) {
-socket.destroy();
-return;
-}
-const key = req.headers["sec-websocket-key"];
-if (!key) { socket.destroy(); return; }
-const accept = crypto
+import __aeNodeHttp from"node:http";import{EventEmitter as __AeEventEmitter}from"node:events";import __aeNodeFs from"node:fs";import __aeNodeZlib from"node:zlib";import path from"node:path";import crypto from"node:crypto";import{AsyncLocalStorage}from"node:async_hooks";import{fileURLToPath}from"node:url";for(const __k of Object.keys(process.env)){if(__k.startsWith("ONZA_")){const __rest=__k.slice(5);if(process.env["ORKALIO_"+__rest]===undefined)process.env["ORKALIO_"+__rest]=process.env[__k];if(process.env["AETHER_"+__rest]===undefined)process.env["AETHER_"+__rest]=process.env[__k];}else if(__k.startsWith("ORKALIO_")){const __old="AETHER_"+__k.slice(8);if(process.env[__old]===undefined)process.env[__old]=process.env[__k];}}
+function ok(value){return{_tag:"Ok",value};}
+function err(error){return{_tag:"Err",error};}
+function some(value){return{_tag:"Some",value};}
+const None={_tag:"None"};function none(){return None;}
+function Ok(value){return ok(value);}
+function Err(error){return err(error);}
+function Some(value){return some(value);}
+function __ae_eq(a,b){if(a===b)return true;if(a==null||b==null||typeof a!=="object"||typeof b!=="object")return false;if(Array.isArray(a)||Array.isArray(b)){if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;for(let i=0;i<a.length;i++){if(!__ae_eq(a[i],b[i]))return false;}
+return true;}
+const ka=Object.keys(a);const kb=Object.keys(b);if(ka.length!==kb.length)return false;for(const k of ka){if(!Object.prototype.hasOwnProperty.call(b,k)||!__ae_eq(a[k],b[k]))return false;}
+return true;}
+function __ae_len(v){if(typeof v==="string"||Array.isArray(v))return v.length;if(v&&typeof v==="object")return Object.keys(v).length;return 0;}
+function len(v){return __ae_len(v);}
+function uid(){const c=typeof crypto!=="undefined"?crypto:undefined;if(c&&typeof c.randomBytes==="function")return c.randomBytes(8).toString("hex");if(c&&typeof c.getRandomValues==="function"){const bytes=new Uint8Array(8);c.getRandomValues(bytes);let out="";for(const b of bytes)out+=b.toString(16).padStart(2,"0");return out;}
+let out="";for(let i=0;i<16;i++)out+=Math.floor(Math.random()*16).toString(16);return out;}
+function now(){return Date.now();}
+function floor(n){return Math.floor(Number(n));}
+function round(n){return Math.round(Number(n));}
+function min(...a){return Math.min(...a);}
+function max(...a){return Math.max(...a);}
+let __ae_taskContext;const time={wait(ms){return new Promise((resolve,reject)=>{const signal=__ae_taskContext?.getStore();const timer=setTimeout(()=>{signal?.removeEventListener("abort",cancel);resolve();},Math.max(0,Number(ms)||0));function cancel(){clearTimeout(timer);reject(new Error("Task cancelled"));}
+if(signal?.aborted)cancel();else signal?.addEventListener("abort",cancel,{once:true});});},now(){return Date.now();},iso(){return new Date().toISOString();},};const log={info:(...a)=>console.log("[aether]",...a),warn:(...a)=>console.warn("[aether]",...a),error:(...a)=>console.error("[aether]",...a),};function __ae_kind(v){if(v===null)return"null";if(Array.isArray(v))return"List";if(typeof v==="number")return Number.isInteger(v)?"Int":"Float";if(typeof v==="string")return"String";if(typeof v==="boolean")return"Bool";return typeof v;}
+function __ae_fail(path,msg){throw new Error(path+": "+msg);}
+function __ae_own(o,k){return Object.prototype.hasOwnProperty.call(o,k)?o[k]:undefined;}
+function __ae_dec_string(v,p){if(typeof v!=="string")__ae_fail(p,"expected String, got "+__ae_kind(v));return v;}
+function __ae_dec_int(v,p){if(typeof v!=="number"||!Number.isInteger(v))__ae_fail(p,"expected Int, got "+__ae_kind(v));return v;}
+function __ae_dec_bool(v,p){if(typeof v!=="boolean")__ae_fail(p,"expected Bool, got "+__ae_kind(v));return v;}
+function __ae_dec_object(v,p,name){if(v===null||typeof v!=="object"||Array.isArray(v)){__ae_fail(p,"expected "+name+" object, got "+__ae_kind(v));}
+return v;}
+function __ae_errmsg(e){return String(e&&e.message?e.message:e);}
+const __aeMailbox=[];function __ae_bindProviders(){return{ai:{},email:{}};}
+function __ae_db_plain(v){if(v&&typeof v==="object"&&v._tag==="Some")return v.value;if(v===undefined||(v&&typeof v==="object"&&v._tag==="None"))return null;return v;}
+function __ae_db_is_thenable(v){return Boolean(v&&typeof v==="object"&&typeof v.then==="function");}
+function createJsonDb(filePath=null){let tables=new Map();let schema={};const txStack=[];const txDirty=[];const listeners=new Set();function emitChange(models){if(!models||models.length===0)return;for(const fn of listeners){try{fn(models);}catch(_){}}}
+function recordWrite(name){if(txDirty.length>0)txDirty[txDirty.length-1].add(String(name));else emitChange([String(name)]);}
+if(filePath&&typeof __aeNodeFs!=="undefined"&&__aeNodeFs.existsSync(filePath)){const raw=JSON.parse(__aeNodeFs.readFileSync(filePath,"utf8"));for(const[k,v]of Object.entries(raw)){if(Array.isArray(v))tables.set(k,v);}}
+function cloneTables(src){const copy=new Map();for(const[k,v]of src.entries())copy.set(k,[...v]);return copy;}
+function persist(nextTables){if(filePath&&typeof __aeNodeFs!=="undefined"){const dir=path.dirname(filePath);__aeNodeFs.mkdirSync(dir,{recursive:true});const obj={};for(const[k,v]of nextTables.entries())obj[k]=v;const tmp=path.join(dir,`.${path.basename(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`);try{__aeNodeFs.writeFileSync(tmp,JSON.stringify(obj,null,2),"utf8");__aeNodeFs.renameSync(tmp,filePath);}catch(e){try{if(__aeNodeFs.existsSync(tmp))__aeNodeFs.unlinkSync(tmp);}catch(_){}
+throw e;}}}
+function commitSnapshot(nextTables){if(txStack.length===0)persist(nextTables);tables=nextTables;}
+function table(name){if(!tables.has(name))tables.set(name,[]);return tables.get(name);}
+function requireId(op,name,record){if(!record||record.id===undefined||record.id===null){throw new Error(`${op}("${name}") requires a record with an 'id'`);}}
+function splitFilterKey(name,k){const t=schema[name];if(t&&t.fields.some((f)=>f.name===k))return[k,"eq"];for(const[suf,op]of[["_contains","contains"],["_gte","gte"],["_lte","lte"],["_gt","gt"],["_lt","lt"],["_ne","ne"],["_in","in"]]){if(k.endsWith(suf)&&k.length>suf.length)return[k.slice(0,-suf.length),op];}
+return[k,"eq"];}
+function isQueryOpt(name,k){const t=schema[name];return(k==="order_by"||k==="limit"||k==="offset")&&!(t&&t.fields.some((f)=>f.name===k));}
+function parseQueryOpts(name,filters,allowOrder,allowPaging){let orderCol=null,orderDesc=false,limit=null,offset=null;const preds=[];const t=schema[name];for(const k of Object.keys(filters||{})){if(isQueryOpt(name,k)){const val=filters[k];if(k==="order_by"){if(!allowOrder)throw new Error(`db: 'order_by' is not supported here`);if(val!==undefined&&val!==null&&val!==""){const raw=String(val);orderDesc=raw.startsWith("-");orderCol=orderDesc?raw.slice(1):raw;if(t&&!t.fields.some((f)=>f.name===orderCol)){throw new Error(`db: model '${name}' has no field '${orderCol}' for order_by`);}}}else if(k==="limit"){if(!allowPaging)throw new Error(`db: 'limit' is only supported on db.where`);if(val!==undefined&&val!==null){if(typeof val!=="number"||!Number.isInteger(val)||val<0)throw new Error(`db: 'limit' must be a non-negative Int`);limit=val;}}else if(k==="offset"){if(!allowPaging)throw new Error(`db: 'offset' is only supported on db.where`);if(val!==undefined&&val!==null){if(typeof val!=="number"||!Number.isInteger(val)||val<0)throw new Error(`db: 'offset' must be a non-negative Int`);offset=val;}}
+continue;}
+const[col,op]=splitFilterKey(name,k);if(t&&!t.fields.some((f)=>f.name===col)){throw new Error(`db: model '${name}' has no field '${col}'`);}
+preds.push([col,op,filters[k]]);}
+return{preds,orderCol,orderDesc,limit,offset};}
+function matchesPreds(row,preds){for(const[col,op,rawVal]of preds){const rv=__ae_db_plain(row?row[col]:undefined);if(op==="eq"){if(!__ae_eq(rv,__ae_db_plain(rawVal)))return false;}else if(op==="ne"){if(__ae_eq(rv,__ae_db_plain(rawVal)))return false;}else if(op==="contains"){const needle=String(rawVal??"").toLowerCase();if(typeof rv!=="string"||!rv.toLowerCase().includes(needle))return false;}else if(op==="in"){if(!Array.isArray(rawVal))throw new Error(`db: '_in' filter on '${col}' expects a List`);if(!rawVal.some((item)=>__ae_eq(rv,__ae_db_plain(item))))return false;}else{const cv=__ae_db_plain(rawVal);if(rv===null||rv===undefined||cv===null||cv===undefined)return false;if(op==="gt"&&!(rv>cv))return false;if(op==="gte"&&!(rv>=cv))return false;if(op==="lt"&&!(rv<cv))return false;if(op==="lte"&&!(rv<=cv))return false;}}
+return true;}
+function applyOrderAndPaging(rows,opts){let out=rows;if(opts.orderCol){const col=opts.orderCol;const desc=opts.orderDesc;out=[...out].sort((a,b)=>{const av=__ae_db_plain(a?a[col]:undefined);const bv=__ae_db_plain(b?b[col]:undefined);if(av===null&&bv===null)return 0;if(av===null)return desc?1:-1;if(bv===null)return desc?-1:1;if(av<bv)return desc?1:-1;if(av>bv)return desc?-1:1;return 0;});}
+if(opts.offset!==null||opts.limit!==null){const start=opts.offset||0;out=opts.limit!==null?out.slice(start,start+opts.limit):out.slice(start);}
+return out;}
+function checkUnique(op,name,record,skipId){const t=schema[name];if(!t)return;const rows=table(name);for(const f of t.fields){if(!f.unique)continue;const v=__ae_db_plain(record[f.name]);if(v===null||v===undefined)continue;if(rows.some((r)=>r&&r.id!==skipId&&__ae_eq(__ae_db_plain(r[f.name]),v))){throw Object.assign(new Error(`${op} failed: UNIQUE constraint failed: ${name}.${f.name}`),{__aeConflict:true});}}}
+function checkForeignKeys(op,name,record,tablesRef){const t=schema[name];if(!t)return;for(const f of t.fields){if(!f.ref)continue;const v=__ae_db_plain(record[f.name]);if(v===null||v===undefined)continue;const parentRows=tablesRef.get(f.ref.model)||[];if(!parentRows.some((r)=>r&&r.id===v)){throw new Error(`${op} failed: FOREIGN KEY constraint failed: ${name}.${f.name} -> ${f.ref.model}.id`);}}}
+function applyDeleteCascade(next,parentName,deletedIds,dirty){if(!deletedIds||deletedIds.size===0)return;for(const[childName,childDef]of Object.entries(schema)){const childRows=next.get(childName);if(!childRows||childRows.length===0)continue;for(const f of childDef.fields){if(!f.ref||f.ref.model!==parentName)continue;const matching=childRows.filter((r)=>r&&deletedIds.has(__ae_db_plain(r[f.name])));if(matching.length===0)continue;if(f.ref.onDelete==="restrict"){throw new Error(`db.delete failed: FOREIGN KEY constraint failed: ${childName}.${f.name} references ${parentName}`);}else if(f.ref.onDelete==="set_null"){for(const r of matching)r[f.name]=None;dirty.add(childName);}else if(f.ref.onDelete==="cascade"){const childIds=new Set(matching.map((r)=>r.id));next.set(childName,childRows.filter((r)=>!childIds.has(r.id)));dirty.add(childName);applyDeleteCascade(next,childName,childIds,dirty);}}}}
+const hasDeletedFilter=(f)=>Boolean(f&&Object.keys(f).some((k)=>k==="deleted_at"||k.startsWith("deleted_at_")));const isAlive=(name,row)=>{if(!schema[name]?.softDelete)return true;const d=row?__ae_db_plain(row.deleted_at):null;return d===null||d===undefined;};const activeRows=(name)=>table(name).filter((row)=>isAlive(name,row));return{driver:"json",ping(){return true;},stores(){return{default:{driver:"json",path:jsonPath||"memory",models:Object.keys(schema)}};},__onChange(fn){listeners.add(fn);return()=>listeners.delete(fn);},__init(nextSchema){schema=nextSchema||{};},all(name){return[...activeRows(name)];},find(name,id){const found=activeRows(name).find((row)=>row&&row.id===id);return found!==undefined?some(found):None;},exists(name,id){return activeRows(name).some((row)=>row&&row.id===id);},children(name,fkField,parentId){return activeRows(name).filter((row)=>row&&row[fkField]===parentId);},parent(name,fkId){if(fkId===null||fkId===undefined||(fkId&&fkId._tag==="None"))return None;const key=fkId&&fkId._tag==="Some"?fkId.value:fkId;if(key===null||key===undefined||key==="")return None;return this.find(name,key);},where(name,filters){const opts=parseQueryOpts(name,filters,true,true);const base=hasDeletedFilter(filters)?table(name):activeRows(name);return applyOrderAndPaging(base.filter((row)=>matchesPreds(row,opts.preds)),opts);},first(name,filters){const opts=parseQueryOpts(name,filters,true,false);const base=hasDeletedFilter(filters)?table(name):activeRows(name);const list=applyOrderAndPaging(base.filter((row)=>matchesPreds(row,opts.preds)),opts);return list.length>0?some(list[0]):None;},count(name,filters){if(!filters)return activeRows(name).length;const opts=parseQueryOpts(name,filters,false,false);const base=hasDeletedFilter(filters)?table(name):activeRows(name);return base.filter((row)=>matchesPreds(row,opts.preds)).length;},search(name,query,opts){const q=String(query??"").trim().toLowerCase();const o=opts||{};let rows=activeRows(name).slice();if(q.length>0){rows=rows.filter((row)=>{if(!row||typeof row!=="object")return false;for(const k of Object.keys(row)){const v=__ae_db_plain(row[k]);if(typeof v==="string"&&v.toLowerCase().includes(q))return true;}
+return false;});}
+const off=o.offset!=null?Math.max(0,Number(o.offset)||0):0;if(off>0)rows=rows.slice(off);if(o.limit!=null)rows=rows.slice(0,Math.max(0,Number(o.limit)||0));return rows;},insert(name,record){const def=schema[name];const rec=def?.timestamps?{...record,created_at:record?.created_at||Date.now(),updated_at:Date.now()}:record;def?.validate?.(rec);requireId("db.insert",name,rec);if(table(name).some((row)=>row&&row.id===rec.id)){throw Object.assign(new Error(`db.insert failed: duplicate id '${rec.id}' in table '${name}' (use db.upsert to replace)`),{__aeConflict:true});}
+checkUnique("db.insert",name,rec,null);const next=cloneTables(tables);if(!next.has(name))next.set(name,[]);next.get(name).push(rec);checkForeignKeys("db.insert",name,rec,next);commitSnapshot(next);recordWrite(name);return rec;},upsert(name,record){const def=schema[name];const nowMs=Date.now();const next=cloneTables(tables);if(!next.has(name))next.set(name,[]);const rows=next.get(name);const idx=rows.findIndex((row)=>row&&row.id===record?.id);let rec={...record};if(def?.timestamps){rec.created_at=idx>=0&&rows[idx].created_at?rows[idx].created_at:(rec.created_at||nowMs);rec.updated_at=nowMs;}
+if(idx>=0&&def?.fields){for(const f of def.fields){if(f.immutable&&rows[idx][f.name]!==undefined)rec[f.name]=rows[idx][f.name];}}
+def?.validate?.(rec);requireId("db.upsert",name,rec);checkUnique("db.upsert",name,rec,rec.id);if(idx>=0)rows[idx]=rec;else rows.push(rec);checkForeignKeys("db.upsert",name,rec,next);commitSnapshot(next);recordWrite(name);return rec;},update(name,id,record){const def=schema[name];const next=cloneTables(tables);if(!next.has(name))next.set(name,[]);const rows=next.get(name);const idx=rows.findIndex((row)=>row&&row.id===id&&isAlive(name,row));let rec={...record};if(def?.timestamps)rec.updated_at=Date.now();if(idx>=0&&def?.fields){for(const f of def.fields){if(f.immutable&&rows[idx][f.name]!==undefined)rec[f.name]=rows[idx][f.name];}}
+def?.validate?.(rec);checkUnique("db.update",name,rec,id);if(idx>=0){rows[idx]=rec;checkForeignKeys("db.update",name,rec,next);commitSnapshot(next);recordWrite(name);}
+return rec;},patch(name,id,fields){const def=schema[name];const patchObj={...(fields||{})};if(def?.fields){for(const k of Object.keys(patchObj)){if(k==="id")continue;const f=def.fields.find((x)=>x.name===k);if(f&&f.immutable){throw Object.assign(new Error(`Cannot modify immutable field '${name}.${k}'`),{__aeImmutable:true});}}}
+if(def?.timestamps)patchObj.updated_at=Date.now();def?.validate?.(patchObj);const next=cloneTables(tables);const rows=next.get(name);if(!rows)return None;const idx=rows.findIndex((row)=>row&&row.id===id&&isAlive(name,row));if(idx<0)return None;const merged={...rows[idx],...patchObj,id};checkUnique("db.patch",name,merged,id);rows[idx]=merged;checkForeignKeys("db.patch",name,merged,next);commitSnapshot(next);recordWrite(name);return some(merged);},delete(name,id){const next=cloneTables(tables);if(!next.has(name))return false;const rows=next.get(name);const idx=rows.findIndex((row)=>row&&row.id===id&&isAlive(name,row));if(idx>=0){if(schema[name]?.softDelete){rows[idx]={...rows[idx],deleted_at:some(Date.now())};commitSnapshot(next);recordWrite(name);return true;}
+rows.splice(idx,1);const dirty=new Set();applyDeleteCascade(next,name,new Set([id]),dirty);commitSnapshot(next);recordWrite(name);for(const m of dirty)recordWrite(m);return true;}
+return false;},delete_where(name,filters){const opts=parseQueryOpts(name,filters||{},false,false);const next=cloneTables(tables);const rows=next.get(name);if(!rows||rows.length===0)return 0;if(schema[name]?.softDelete){let count=0;const ts=some(Date.now());for(let i=0;i<rows.length;i++){if(isAlive(name,rows[i])&&matchesPreds(rows[i],opts.preds)){rows[i]={...rows[i],deleted_at:ts};count++;}}
+if(count>0){commitSnapshot(next);recordWrite(name);}
+return count;}
+const keep=[];const removedIds=new Set();for(const r of rows){if(matchesPreds(r,opts.preds))removedIds.add(r.id);else keep.push(r);}
+if(removedIds.size===0)return 0;next.set(name,keep);const dirty=new Set();applyDeleteCascade(next,name,removedIds,dirty);commitSnapshot(next);recordWrite(name);for(const m of dirty)recordWrite(m);return removedIds.size;},transaction(fn){const undoJobs=__aeVolatileQueue.snapshot();txStack.push(tables);txDirty.push(new Set());let result;try{result=fn();}catch(e){undoJobs();tables=txStack.pop();txDirty.pop();if(e&&e.__aeBail===true)return e.v;throw e;}
+if(__ae_db_is_thenable(result)){undoJobs();tables=txStack.pop();txDirty.pop();throw new Error("db.transaction callback must be synchronous");}
+if(result&&result._tag==="Err"){undoJobs();tables=txStack.pop();txDirty.pop();return result;}
+const snapshot=txStack.pop();const dirty=txDirty.pop();if(txStack.length===0){try{persist(tables);}catch(e){undoJobs();tables=snapshot;throw e;}
+if(dirty&&dirty.size>0)emitChange(Array.from(dirty));}else if(dirty&&dirty.size>0){for(const m of dirty)txDirty[txDirty.length-1].add(m);}
+return result;},reset(){txStack.length=0;txDirty.length=0;commitSnapshot(new Map());}};}
+function createSqliteDb(SqliteCtor,dbPath){if(dbPath!==":memory:"&&typeof __aeNodeFs!=="undefined"&&typeof path!=="undefined"){__aeNodeFs.mkdirSync(path.dirname(dbPath),{recursive:true});}
+const conn=new SqliteCtor(dbPath);try{conn.exec("PRAGMA foreign_keys = ON;");}catch(_){}
+if(dbPath!==":memory:"){try{conn.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");}catch(_){}}
+const SQL_TYPE={text:"TEXT",int:"INTEGER",bool:"INTEGER",real:"REAL",json:"TEXT"};let schema={};let seq=0;let txDepth=0;const txDirty=[];const listeners=new Set();const stmtCache=new Map();function emitChange(models){if(!models||models.length===0)return;for(const fn of listeners){try{fn(models);}catch(_){}}}
+function recordWrite(name){if(txDirty.length>0)txDirty[txDirty.length-1].add(String(name));else emitChange([String(name)]);}
+const q=(ident)=>'"'+String(ident).replace(/"/g,'""')+'"';function prep(sql){let stmt=stmtCache.get(sql);if(!stmt){stmt=conn.prepare(sql);stmtCache.set(sql,stmt);}
+return stmt;}
+function tableOf(name){const t=schema[String(name)];if(!t)throw new Error(`db: unknown table '${name}' (declare a model with an 'id' field)`);return t;}
+function enc(f,value){const v=f.opt?__ae_db_plain(value):value;if(v===undefined||v===null)return null;switch(f.kind){case"bool":return v?1:0;case"json":return JSON.stringify(v);case"int":
+case"real":return typeof v==="number"?v:Number(v);default:return typeof v==="string"?v:String(v);}}
+function dec(f,raw){if(raw===null||raw===undefined){if(f.opt)return None;return f.def?f.def():null;}
+let v;switch(f.kind){case"bool":v=Number(raw)!==0;break;case"json":v=JSON.parse(raw);break;case"int":
+case"real":v=Number(raw);break;default:v=raw;}
+return f.opt?some(v):v;}
+function hydrate(t,row){const out={};for(const f of t.fields)out[f.name]=dec(f,row[f.name]);return out;}
+function valueFor(f,record){const v=record[f.name];return v===undefined&&f.def?f.def():v;}
+function ensureIndexes(t){for(const f of t.cols){if(f.unique){conn.exec(`CREATE UNIQUE INDEX IF NOT EXISTS ${q("uidx_" + t.sqlName + "_" + f.name)} ON ${q(t.sqlName)}(${q(f.name)})`);}else if(f.indexed){const name=f.name.toLowerCase()==="seq"?"aether_seq_field_"+t.sqlName:"idx_"+t.sqlName+"_"+f.name;conn.exec(`CREATE INDEX IF NOT EXISTS ${q(name)} ON ${q(t.sqlName)}(${q(f.name)})`);}}}
+function columnDef(f){let def=`${q(f.name)} ${SQL_TYPE[f.kind]}`;if(f.ref){const act=f.ref.onDelete==="cascade"?"CASCADE":f.ref.onDelete==="set_null"?"SET NULL":"RESTRICT";const targetTable=schema[f.ref.model]?.sqlName||f.ref.model;def+=` REFERENCES ${q(targetTable)}(id) ON DELETE ${act}`;}
+return def;}
+function createTable(t){const cols=t.cols.map((f)=>", "+columnDef(f)).join("");conn.exec(`CREATE TABLE IF NOT EXISTS ${q(t.sqlName)} (id TEXT PRIMARY KEY, _seq INTEGER NOT NULL${cols})`);conn.exec(`CREATE INDEX IF NOT EXISTS ${q("idx_" + t.sqlName + "_seq")} ON ${q(t.sqlName)}(_seq)`);ensureIndexes(t);}
+function markDependentTablesDirty(parentName,visited=new Set()){for(const t of Object.values(schema)){if(visited.has(t.name))continue;for(const f of t.cols){if(f.ref&&f.ref.model===parentName&&(f.ref.onDelete==="cascade"||f.ref.onDelete==="set_null")){visited.add(t.name);recordWrite(t.name);if(f.ref.onDelete==="cascade")markDependentTablesDirty(t.name,visited);break;}}}}
+function insertRow(t,record,seqVal,conflict){const names=["id","_seq",...t.cols.map((f)=>f.name)];const sql=`INSERT ${conflict}INTO ${q(t.sqlName)} (${names.map(q).join(", ")}) VALUES (${names.map(() => "?").join(", ")})`;return prep(sql).run(String(record.id),seqVal,...t.cols.map((f)=>enc(f,valueFor(f,record))));}
+function tableExists(name){return Boolean(prep("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(String(name)));}
+function migrateLegacy(){if(!tableExists("aether_records"))return;const rows=conn.prepare("SELECT table_name, id, seq, data FROM aether_records ORDER BY seq ASC").all();let moved=0;for(const r of rows){const t=schema[r.table_name];if(!t)continue;let rec;try{rec=JSON.parse(r.data);}catch(_){continue;}
+if(!rec||typeof rec!=="object")continue;if(rec.id===undefined||rec.id===null)rec.id=r.id;insertRow(t,rec,Number(r.seq),"OR IGNORE ");moved++;}
+const backup=tableExists("aether_records_v04")?`aether_records_v04_${Date.now()}`:"aether_records_v04";conn.exec("DROP INDEX IF EXISTS idx_aether_table_seq");conn.exec(`ALTER TABLE aether_records RENAME TO ${q(backup)}`);console.log(`[aether] Migrated ${moved} legacy record(s) into per-model tables (backup kept in '${backup}')`);}
+function migrate(nextSchema){schema={};for(const[name,def]of Object.entries(nextSchema||{})){const fields=def.fields;schema[name]={name,sqlName:def.table||name,timestamps:Boolean(def.timestamps),softDelete:Boolean(def.softDelete),validate:def.validate,fields,cols:fields.filter((f)=>f.name!=="id"),byName:new Map(fields.map((f)=>[f.name,f])),};}
+stmtCache.clear();conn.exec("BEGIN IMMEDIATE");try{const existingTables=[];for(const t of Object.values(schema)){const info=conn.prepare(`PRAGMA table_info(${q(t.sqlName)})`).all();if(info.length===0)createTable(t);else existingTables.push([t,info]);}
+for(const[t,info]of existingTables){const existing=new Map(info.map((c)=>[String(c.name),String(c.type||"").toUpperCase()]));if(!existing.has("id")||!existing.has("_seq")){throw new Error(`table '${t.sqlName}' already exists but was not created by Aether`);}
+const changed=t.cols.find((f)=>existing.has(f.name)&&existing.get(f.name)!==SQL_TYPE[f.kind]);const added=t.cols.filter((f)=>!existing.has(f.name));const rowCount=changed||added.length
+?Number(conn.prepare(`SELECT COUNT(*) AS c FROM ${q(t.sqlName)}`).get().c)
+:0;if(changed){if(rowCount>0){throw new Error(`field '${t.name}.${changed.name}' changed storage type from ${existing.get(changed.name)} to ${SQL_TYPE[changed.kind]} `+
+`but table '${t.sqlName}' has ${rowCount} row(s); migrate the data manually or restore the previous field type`);}
+conn.exec(`DROP TABLE ${q(t.sqlName)}`);createTable(t);continue;}
+for(const f of added){if(rowCount>0&&!f.opt&&!f.def){throw new Error(`model '${t.name}' added required field '${f.name}' but table '${t.sqlName}' has ${rowCount} existing row(s); `+
+`give it a default ('${f.name}: Type = value') or make it Option<Type>`);}
+conn.exec(`ALTER TABLE ${q(t.sqlName)} ADD COLUMN ${columnDef(f)}`);if(rowCount>0&&f.def){conn.prepare(`UPDATE ${q(t.sqlName)} SET ${q(f.name)} = ? WHERE ${q(f.name)} IS NULL`).run(enc(f,f.def()));}}
+ensureIndexes(t);}
+migrateLegacy();conn.exec("COMMIT");}catch(e){try{conn.exec("ROLLBACK");}catch(_){}
+throw new Error("Aether schema migration failed: "+(e&&e.message?e.message:e));}
+stmtCache.clear();seq=0;for(const t of Object.values(schema)){const row=conn.prepare(`SELECT COALESCE(MAX(_seq), 0) AS m FROM ${q(t.sqlName)}`).get();seq=Math.max(seq,row?Number(row.m):0);}}
+const hasDeletedFilter=(f)=>Boolean(f&&Object.keys(f).some((k)=>k==="deleted_at"||k.startsWith("deleted_at_")));function splitKey(t,k){if(t.byName.has(k))return[k,"eq"];for(const[suf,op]of[["_contains","contains"],["_gte","gte"],["_lte","lte"],["_gt","gt"],["_lt","lt"],["_ne","ne"],["_in","in"]]){if(k.endsWith(suf)&&k.length>suf.length)return[k.slice(0,-suf.length),op];}
+return[k,"eq"];}
+function buildQuery(t,filters,allowOrder,allowPaging){const clauses=[];const params=[];if(t.softDelete&&!hasDeletedFilter(filters)){clauses.push('"deleted_at" IS NULL');}
+let orderSql=" ORDER BY _seq ASC";let limit=null;let offset=null;for(const k of Object.keys(filters||{})){if((k==="order_by"||k==="limit"||k==="offset")&&!t.byName.has(k)){const val=filters[k];if(k==="order_by"){if(!allowOrder)throw new Error(`db: 'order_by' is not supported here`);if(val!==undefined&&val!==null&&val!==""){const raw=String(val);const desc=raw.startsWith("-");const col=desc?raw.slice(1):raw;const f=t.byName.get(col);if(!f)throw new Error(`db: model '${t.name}' has no field '${col}' for order_by`);if(f.kind==="json")throw new Error(`db: field '${t.name}.${col}' is not a scalar column and cannot be ordered`);orderSql=` ORDER BY ${q(col)} ${desc ? "DESC" : "ASC"}, _seq ASC`;}}else if(k==="limit"){if(!allowPaging)throw new Error(`db: 'limit' is only supported on db.where`);if(val!==undefined&&val!==null){if(typeof val!=="number"||!Number.isInteger(val)||val<0)throw new Error(`db: 'limit' must be a non-negative Int`);limit=val;}}else if(k==="offset"){if(!allowPaging)throw new Error(`db: 'offset' is only supported on db.where`);if(val!==undefined&&val!==null){if(typeof val!=="number"||!Number.isInteger(val)||val<0)throw new Error(`db: 'offset' must be a non-negative Int`);offset=val;}}
+continue;}
+const[col,op]=splitKey(t,k);const f=t.byName.get(col);if(!f)throw new Error(`db: model '${t.name}' has no field '${col}'`);if(f.kind==="json")throw new Error(`db: field '${t.name}.${col}' is not a scalar column and cannot be filtered`);const val=filters[k];if(op==="eq"){const raw=enc({kind:f.kind,opt:true},val);if(raw===null)clauses.push(`${q(col)} IS NULL`);else{clauses.push(`${q(col)} = ?`);params.push(raw);}}else if(op==="ne"){const raw=enc({kind:f.kind,opt:true},val);if(raw===null)clauses.push(`${q(col)} IS NOT NULL`);else{clauses.push(`(${q(col)} IS NULL OR ${q(col)} != ?)`);params.push(raw);}}else if(op==="contains"){const esc=String(val??"").toLowerCase().replace(/[\\%_]/g,"\\$&");clauses.push(`LOWER(${q(col)}) LIKE ? ESCAPE '\\'`);params.push(`%${esc}%`);}else if(op==="in"){if(!Array.isArray(val))throw new Error(`db: '_in' filter on '${t.name}.${col}' expects a List`);const encoded=val.map((item)=>enc({kind:f.kind,opt:true},item));const hasNull=encoded.some((x)=>x===null);const nonNull=encoded.filter((x)=>x!==null);if(!hasNull&&nonNull.length===0){clauses.push("1 = 0");}else{const parts=[];if(hasNull)parts.push(`${q(col)} IS NULL`);if(nonNull.length>0){parts.push(`${q(col)} IN (${nonNull.map(() => "?").join(", ")})`);params.push(...nonNull);}
+clauses.push(parts.length>1?`(${parts.join(" OR ")})`:parts[0]);}}else{const raw=enc({kind:f.kind,opt:true},val);if(raw===null){clauses.push("1 = 0");}else{const sym=op==="gt"?">":op==="gte"?">=":op==="lt"?"<":"<=";clauses.push(`${q(col)} ${sym} ?`);params.push(raw);}}}
+const whereSql=clauses.length?" WHERE "+clauses.join(" AND "):"";let pageSql="";if(allowPaging){if(limit!==null&&offset!==null){pageSql=" LIMIT ? OFFSET ?";params.push(limit,offset);}else if(limit!==null){pageSql=" LIMIT ?";params.push(limit);}else if(offset!==null){pageSql=" LIMIT -1 OFFSET ?";params.push(offset);}}
+return{whereSql,orderSql:allowOrder?orderSql:"",pageSql,params};}
+function rollbackTo(depth){if(depth===0){conn.exec("ROLLBACK");}else{conn.exec(`ROLLBACK TO SAVEPOINT ae_${depth}`);conn.exec(`RELEASE SAVEPOINT ae_${depth}`);}}
+let jobStore;return{driver:"sqlite",ping(){prep("SELECT 1").get();return true;},stores(){return{default:{driver:"sqlite",path:dbPath,models:Object.keys(schema)}};},__queueStore(create=true){if(jobStore)return jobStore;if(!create&&!tableExists("onza:jobs"))return null;const store=__ae_sqlite_queue(conn,prep,dbPath!==":memory:");if(!txDepth)jobStore=store;return store;},__queueStorage:dbPath===":memory:"?"memory":"sqlite",__resetQueue(){this.__queueStore(false)?.reset();},__onChange(fn){listeners.add(fn);return()=>listeners.delete(fn);},__init(nextSchema){migrate(nextSchema);},all(name){const t=tableOf(name);const guard=t.softDelete?' WHERE "deleted_at" IS NULL':"";return prep(`SELECT * FROM ${q(t.sqlName)}${guard} ORDER BY _seq ASC`).all().map((r)=>hydrate(t,r));},find(name,id){const t=tableOf(name);const guard=t.softDelete?' AND "deleted_at" IS NULL':"";const row=prep(`SELECT * FROM ${q(t.sqlName)} WHERE id = ?${guard}`).get(String(id));return row?some(hydrate(t,row)):None;},exists(name,id){const t=tableOf(name);const guard=t.softDelete?' AND "deleted_at" IS NULL':"";return Boolean(prep(`SELECT 1 AS x FROM ${q(t.sqlName)} WHERE id = ?${guard}`).get(String(id)));},children(name,fkField,parentId){return this.where(name,{[String(fkField)]:parentId});},parent(name,fkId){if(fkId===null||fkId===undefined||(fkId&&fkId._tag==="None"))return None;const key=fkId&&fkId._tag==="Some"?fkId.value:fkId;if(key===null||key===undefined||key==="")return None;return this.find(name,key);},where(name,filters){const t=tableOf(name);const b=buildQuery(t,filters,true,true);return prep(`SELECT * FROM ${q(t.sqlName)}${b.whereSql}${b.orderSql}${b.pageSql}`).all(...b.params).map((r)=>hydrate(t,r));},first(name,filters){const t=tableOf(name);const b=buildQuery(t,filters,true,false);const row=prep(`SELECT * FROM ${q(t.sqlName)}${b.whereSql}${b.orderSql} LIMIT 1`).get(...b.params);return row?some(hydrate(t,row)):None;},count(name,filters){const t=tableOf(name);const b=buildQuery(t,filters,false,false);const row=prep(`SELECT COUNT(*) AS c FROM ${q(t.sqlName)}${b.whereSql}`).get(...b.params);return row?Number(row.c):0;},search(name,query,opts){const t=tableOf(name);const needle=String(query??"").trim().toLowerCase();const o=opts||{};const params=[];const parts=[];if(t.softDelete)parts.push('"deleted_at" IS NULL');if(needle.length>0){const textCols=t.fields.filter((f)=>f.kind==="text"||f.kind==="json");if(textCols.length===0)return[];const pat=`%${needle}%`;parts.push("("+textCols.map((f)=>{params.push(pat);return`LOWER(COALESCE(CAST(${q(f.name)} AS TEXT), '')) LIKE ?`;}).join(" OR ")+")");}
+const whereSql=parts.length?" WHERE "+parts.join(" AND "):"";let pageSql="";if(o.limit!=null){pageSql+=` LIMIT ${Math.max(0, Number(o.limit) || 0)}`;if(o.offset!=null)pageSql+=` OFFSET ${Math.max(0, Number(o.offset) || 0)}`;}else if(o.offset!=null){pageSql+=` LIMIT -1 OFFSET ${Math.max(0, Number(o.offset) || 0)}`;}
+return prep(`SELECT * FROM ${q(t.sqlName)}${whereSql} ORDER BY _seq ASC${pageSql}`).all(...params).map((r)=>hydrate(t,r));},insert(name,record){const t=tableOf(name);const nowMs=Date.now();const rec=t.timestamps?{...record,created_at:record?.created_at||nowMs,updated_at:nowMs}:record;t.validate?.(rec);if(!rec||rec.id===undefined||rec.id===null){throw new Error(`db.insert("${t.name}") requires a record with an 'id'`);}
+if(prep(`SELECT 1 AS x FROM ${q(t.sqlName)} WHERE id = ?`).get(String(rec.id))){throw Object.assign(new Error(`db.insert failed: duplicate id '${rec.id}' in table '${t.name}' (use db.upsert to replace)`),{__aeConflict:true});}
+insertRow(t,rec,++seq,"");recordWrite(t.name);return rec;},upsert(name,record){const t=tableOf(name);const nowMs=Date.now();const rec=t.timestamps?{...record,created_at:record?.created_at||nowMs,updated_at:nowMs}:record;t.validate?.(rec);if(!rec||rec.id===undefined||rec.id===null){throw new Error(`db.upsert("${t.name}") requires a record with an 'id'`);}
+const names=["id","_seq",...t.cols.map((f)=>f.name)];const mutableCols=t.cols.filter((f)=>!f.immutable);const action=mutableCols.length
+?"DO UPDATE SET "+mutableCols.map((f)=>`${q(f.name)} = excluded.${q(f.name)}`).join(", ")
+:"DO NOTHING";const sql=`INSERT INTO ${q(t.sqlName)} (${names.map(q).join(", ")}) VALUES (${names.map(() => "?").join(", ")}) ON CONFLICT(id) ${action}`;prep(sql).run(String(rec.id),++seq,...t.cols.map((f)=>enc(f,valueFor(f,rec))));recordWrite(t.name);return rec;},update(name,id,record){const t=tableOf(name);const rec=t.timestamps?{...record,updated_at:Date.now()}:record;t.validate?.(rec);const mutableCols=t.cols.filter((f)=>!f.immutable);if(mutableCols.length===0)return rec;const guard=t.softDelete?' AND "deleted_at" IS NULL':"";const sql=`UPDATE ${q(t.sqlName)} SET ${mutableCols.map((f) => `${q(f.name)} = ?`).join(", ")} WHERE id = ?${guard}`;const res=prep(sql).run(...mutableCols.map((f)=>enc(f,valueFor(f,rec))),String(id));if(Number(res&&res.changes)>0)recordWrite(t.name);return rec;},patch(name,id,fields){const t=tableOf(name);const patchObj={...(fields||{})};for(const k of Object.keys(patchObj)){if(k==="id")continue;const f=t.byName.get(k);if(!f)throw new Error(`db.patch: model '${t.name}' has no field '${k}'`);if(f.immutable){throw Object.assign(new Error(`Cannot modify immutable field '${t.name}.${k}'`),{__aeImmutable:true});}}
+if(t.timestamps)patchObj.updated_at=Date.now();t.validate?.(patchObj);const keys=Object.keys(patchObj).filter((k)=>k!=="id");const guard=t.softDelete?' AND "deleted_at" IS NULL':"";if(keys.length===0){const cur=prep(`SELECT * FROM ${q(t.sqlName)} WHERE id = ?${guard}`).get(String(id));return cur?some(hydrate(t,cur)):None;}
+const cols=keys.map((k)=>t.byName.get(k));const sql=`UPDATE ${q(t.sqlName)} SET ${cols.map((f) => `${q(f.name)} = ?`).join(", ")} WHERE id = ?${guard}`;const res=prep(sql).run(...cols.map((f)=>enc(f,patchObj[f.name])),String(id));if(Number(res&&res.changes)===0)return None;recordWrite(t.name);const updated=prep(`SELECT * FROM ${q(t.sqlName)} WHERE id = ?${guard}`).get(String(id));return updated?some(hydrate(t,updated)):None;},delete(name,id){const t=tableOf(name);if(t.softDelete){const res=prep(`UPDATE ${q(t.sqlName)} SET "deleted_at" = ? WHERE id = ? AND "deleted_at" IS NULL`).run(Date.now(),String(id));const deleted=Number(res&&res.changes)>0;if(deleted)recordWrite(t.name);return deleted;}
+const res=prep(`DELETE FROM ${q(t.sqlName)} WHERE id = ?`).run(String(id));const deleted=Number(res&&res.changes)>0;if(deleted){recordWrite(t.name);markDependentTablesDirty(t.name);}
+return deleted;},delete_where(name,filters){const t=tableOf(name);const b=buildQuery(t,filters||{},false,false);if(t.softDelete){const res=prep(`UPDATE ${q(t.sqlName)} SET "deleted_at" = ?${b.whereSql}`).run(Date.now(),...b.params);const count=Number(res&&res.changes)||0;if(count>0)recordWrite(t.name);return count;}
+const res=prep(`DELETE FROM ${q(t.sqlName)}${b.whereSql}`).run(...b.params);const count=Number(res&&res.changes)||0;if(count>0){recordWrite(t.name);markDependentTablesDirty(t.name);}
+return count;},sql(name,query,params=[]){const t=tableOf(name);const args=(Array.isArray(params)?params:[]).map((v)=>
+v===true?1:v===false?0:v&&v._tag==="Some"?v.value:v&&v._tag==="None"?null:v);return prep(String(query)).all(...args).map((r)=>hydrate(t,r));},exec(query,params=[]){const args=(Array.isArray(params)?params:[]).map((v)=>
+v===true?1:v===false?0:v&&v._tag==="Some"?v.value:v&&v._tag==="None"?null:v);const res=prep(String(query)).run(...args);const count=Number(res&&res.changes)||0;if(count>0)recordWrite("*");return count;},transaction(fn){const depth=txDepth;conn.exec(depth===0?"BEGIN IMMEDIATE":`SAVEPOINT ae_${depth}`);txDepth=depth+1;txDirty.push(new Set());let result;try{result=fn();}catch(e){txDepth=depth;txDirty.pop();rollbackTo(depth);if(e&&e.__aeBail===true)return e.v;throw e;}
+txDepth=depth;if(__ae_db_is_thenable(result)){txDirty.pop();rollbackTo(depth);throw new Error("db.transaction callback must be synchronous");}
+if(result&&result._tag==="Err"){txDirty.pop();rollbackTo(depth);return result;}
+conn.exec(depth===0?"COMMIT":`RELEASE SAVEPOINT ae_${depth}`);const dirty=txDirty.pop();if(depth===0){if(dirty&&dirty.size>0)emitChange(Array.from(dirty));}else if(dirty&&dirty.size>0&&txDirty.length>0){for(const m of dirty)txDirty[txDirty.length-1].add(m);}
+return result;},reset(){if(txDepth>0){try{conn.exec("ROLLBACK");}catch(_){}
+txDepth=0;}
+txDirty.length=0;try{conn.exec("PRAGMA foreign_keys = OFF;");}catch(_){}
+try{for(const t of Object.values(schema))conn.exec(`DELETE FROM ${q(t.sqlName)}`);}finally{try{conn.exec("PRAGMA foreign_keys = ON;");}catch(_){}}
+seq=0;},close(){if(typeof conn.close==="function")conn.close();}};}
+async function createAetherDb(){const isMemory=typeof process!=="undefined"&&process.env.AETHER_DB_MEMORY==="1";const envDriver=typeof process!=="undefined"?process.env.AETHER_DB_DRIVER:"";const envPath=typeof process!=="undefined"?process.env.AETHER_DB_PATH:"";const wantJson=envDriver==="json"||(!isMemory&&envPath&&envPath.endsWith(".json"));let SqliteCtor=null;if(!wantJson){if(typeof Bun!=="undefined"){try{const mod=await import("bun:sqlite");if(mod&&mod.Database)SqliteCtor=mod.Database;}catch(_){}}
+if(!SqliteCtor){try{const mod=await import("node:sqlite");if(mod&&mod.DatabaseSync)SqliteCtor=mod.DatabaseSync;}catch(_){}}}
+function openNamedStore(storeName){const safeName=String(storeName||"default").replace(/[^a-zA-Z0-9_-]/g,"_");const envKey="ONZA_DB_"+safeName.toUpperCase()+"_PATH";const namedPath=typeof process!=="undefined"?(process.env[envKey]||""):"";if(SqliteCtor){let dbPath;if(isMemory){dbPath=":memory:";}else if(storeName==="default"){dbPath=envPath||(typeof path!=="undefined"&&typeof process!=="undefined"
+?path.resolve(process.cwd(),".aether-data/aether.db")
+:":memory:");}else{const baseDir=envPath&&typeof path!=="undefined"
+?path.dirname(path.resolve(envPath))
+:(typeof path!=="undefined"&&typeof process!=="undefined"
+?path.resolve(process.cwd(),".aether-data")
+:null);dbPath=namedPath||(baseDir?path.join(baseDir,`${safeName}.db`):":memory:");}
+return createSqliteDb(SqliteCtor,dbPath);}
+const jsonPath=isMemory
+?null
+:(storeName==="default"
+?(envPath||(typeof path!=="undefined"&&typeof process!=="undefined"&&typeof __aeNodeFs!=="undefined"
+?path.resolve(process.cwd(),".aether-data/db.json")
+:null))
+:(namedPath||(typeof path!=="undefined"&&typeof process!=="undefined"&&typeof __aeNodeFs!=="undefined"
+?path.resolve(process.cwd(),`.aether-data/${safeName}.json`)
+:null)));return createJsonDb(jsonPath);}
+const primary=openNamedStore("default");const storeMap=new Map([["default",primary]]);const modelStore=new Map();const modelLists=new Map([["default",[]]]);const changeListeners=new Set();primary.__onChange((models)=>{for(const fn of changeListeners){try{fn(models);}catch(_){}}});function forModel(name){return modelStore.get(String(name))||primary;}
+return{get driver(){return storeMap.size>1?`polyglot(${primary.driver}x${storeMap.size})`:primary.driver;},...(primary.__queueStore?{get __queueStorage(){return primary.__queueStorage;},__queueStore(create=true){return primary.__queueStore(create);},__resetQueue(){primary.__resetQueue?.();},}:{}),__onChange(fn){changeListeners.add(fn);return()=>changeListeners.delete(fn);},__init(fullSchema){const grouped=new Map();modelStore.clear();modelLists.clear();for(const[mName,def]of Object.entries(fullSchema||{})){const sName=def.db||"default";if(!grouped.has(sName))grouped.set(sName,{});grouped.get(sName)[mName]=def;}
+if(!grouped.has("default"))grouped.set("default",{});for(const[sName,subSchema]of grouped.entries()){let store=storeMap.get(sName);if(!store){store=openNamedStore(sName);store.__onChange((models)=>{for(const fn of changeListeners){try{fn(models);}catch(_){}}});storeMap.set(sName,store);}
+store.__init(subSchema);const names=Object.keys(subSchema);modelLists.set(sName,names);for(const mName of names)modelStore.set(mName,store);}},ping(){for(const store of storeMap.values()){if(typeof store.ping==="function")store.ping();}
+return true;},stores(){const out={};for(const[sName,store]of storeMap.entries()){const info=typeof store.stores==="function"?store.stores().default:{driver:store.driver};const urlEnv=typeof process!=="undefined"
+?process.env["ORKALIO_DB_"+sName.toUpperCase().replace(/[^A-Z0-9]/g,"_")+"_URL"]
+:"";out[sName]={driver:info?.driver||store.driver,models:modelLists.get(sName)||[],...(urlEnv?{configured_uri_scheme:String(urlEnv).split(":")[0]}:{}),};}
+return out;},all(name){return forModel(name).all(name);},find(name,id){return forModel(name).find(name,id);},exists(name,id){return forModel(name).exists(name,id);},children(name,fkField,parentId){return forModel(name).children(name,fkField,parentId);},parent(name,fkId){return forModel(name).parent(name,fkId);},where(name,filters){return forModel(name).where(name,filters);},first(name,filters){return forModel(name).first(name,filters);},count(name,filters){return forModel(name).count(name,filters);},search(name,query,opts){return forModel(name).search(name,query,opts);},insert(name,record){return forModel(name).insert(name,record);},upsert(name,record){return forModel(name).upsert(name,record);},update(name,id,record){return forModel(name).update(name,id,record);},patch(name,id,fields){return forModel(name).patch(name,id,fields);},delete(name,id){return forModel(name).delete(name,id);},delete_where(name,filters){return forModel(name).delete_where(name,filters);},sql(name,query,params=[]){return forModel(name).sql(name,query,params);},exec(query,params=[]){const stores=[...storeMap.values()];return stores[0].exec(query,params);},transaction(fn){const stores=[...storeMap.values()];if(stores.length===1)return stores[0].transaction(fn);const runNested=(idx)=>idx>=stores.length?fn():stores[idx].transaction(()=>runNested(idx+1));return runNested(0);},reset(){for(const store of storeMap.values())store.reset?.();},close(){for(const store of storeMap.values())store.close?.();},};}
+const db=await createAetherDb();const __aeAuthStore=new AsyncLocalStorage();const __aeAuthSecret=(typeof process!=="undefined"&&process.env.AETHER_AUTH_SECRET)
+||crypto.randomBytes(32).toString("hex");function __aeVerifyToken(token){if(typeof token!=="string")return null;const dot=token.indexOf(".");if(dot<=0)return null;const body=token.slice(0,dot);const sig=token.slice(dot+1);const expected=crypto.createHmac("sha256",__aeAuthSecret).update(body).digest("base64url");const a=Buffer.from(sig,"utf8");const b=Buffer.from(expected,"utf8");if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return null;try{const data=JSON.parse(Buffer.from(body,"base64url").toString("utf8"));if(!data||typeof data.id!=="string"||typeof data.role!=="string")return null;if(typeof data.exp==="number"&&Date.now()>data.exp)return null;return{id:data.id,role:data.role};}catch(_){return null;}}
+const __aeWsRooms=new Map();function __aeWsJoin(channel,client){const ch=String(channel||"default");if(!__aeWsRooms.has(ch))__aeWsRooms.set(ch,new Set());__aeWsRooms.get(ch).add(client);return __aeWsRooms.get(ch).size;}
+function __aeWsLeave(channel,client){const ch=String(channel||"default");const set=__aeWsRooms.get(ch);if(!set)return 0;set.delete(client);if(set.size===0)__aeWsRooms.delete(ch);return set.size;}
+function __aeWsBroadcast(channel,payload){const ch=String(channel||"default");const set=__aeWsRooms.get(ch);if(!set||set.size===0)return 0;const frame=JSON.stringify({channel:ch,payload:String(payload),presence:set.size,ts:Date.now()});let count=0;for(const client of Array.from(set)){try{client.send(frame);count++;}catch(_){set.delete(client);}}
+return count;}
+function __aeWsStats(filterChannel){const channels={};let total=0;for(const[ch,set]of __aeWsRooms.entries()){if(!filterChannel||filterChannel===ch)channels[ch]=set.size;total+=set.size;}
+return{channels,total};}
+const realtime={async publish(channel,payload){__aeWsBroadcast(channel,payload);return true;},async presence(channel){const set=__aeWsRooms.get(String(channel||"default"));return set?set.size:0;},};function __ae_queue_register(){}
+async function __ae_queue_stats(){return{storage:"none",pending:0,dead_letters:0,completed:0,topics:[]};}
+function Todo(input={}){const id=input.id;const title=input.title;const priority=(input.priority!==undefined&&input.priority!==null)?input.priority:"Medium";const category=(input.category!==undefined&&input.category!==null)?input.category:"Uncategorized";const done=(input.done!==undefined&&input.done!==null)?input.done:false;const pinned=(input.pinned!==undefined&&input.pinned!==null)?input.pinned:false;const archived=(input.archived!==undefined&&input.archived!==null)?input.archived:false;const created_at=(input.created_at!==undefined&&input.created_at!==null)?input.created_at:0;return __ae_validate_Todo({id,title,priority,category,done,pinned,archived,created_at});}
+function __ae_validate_Todo(__aeRow){if(Object.prototype.hasOwnProperty.call(__aeRow,"title")){const title=__aeRow.title;if(!((len(title)>=1)))throw Object.assign(new Error("Model constraint failed on Todo.title"),{__aeValidation:true});}
+return __aeRow;}
+function __ae_decode_Todo(v,p="Todo"){const o=__ae_dec_object(v,p,"Todo");const input={};let f;f=__ae_own(o,"id");if(f===undefined||f===null)__ae_fail(p+".id","missing required field");input.id=__ae_dec_string(f,p+".id");f=__ae_own(o,"title");if(f===undefined||f===null)__ae_fail(p+".title","missing required field");input.title=__ae_dec_string(f,p+".title");f=__ae_own(o,"priority");if(f!==undefined&&f!==null)input.priority=__ae_dec_string(f,p+".priority");f=__ae_own(o,"category");if(f!==undefined&&f!==null)input.category=__ae_dec_string(f,p+".category");f=__ae_own(o,"done");if(f!==undefined&&f!==null)input.done=__ae_dec_bool(f,p+".done");f=__ae_own(o,"pinned");if(f!==undefined&&f!==null)input.pinned=__ae_dec_bool(f,p+".pinned");f=__ae_own(o,"archived");if(f!==undefined&&f!==null)input.archived=__ae_dec_bool(f,p+".archived");f=__ae_own(o,"created_at");if(f!==undefined&&f!==null)input.created_at=__ae_dec_int(f,p+".created_at");try{return Todo(input);}catch(e){return __ae_fail(p,__ae_errmsg(e));}}
+function TodoSummary(input={}){const pending=input.pending;const completed=input.completed;const total=input.total;return{pending,completed,total};}
+function __ae_decode_TodoSummary(v,p="TodoSummary"){const o=__ae_dec_object(v,p,"TodoSummary");const input={};let f;f=__ae_own(o,"pending");if(f===undefined||f===null)__ae_fail(p+".pending","missing required field");input.pending=__ae_dec_int(f,p+".pending");f=__ae_own(o,"completed");if(f===undefined||f===null)__ae_fail(p+".completed","missing required field");input.completed=__ae_dec_int(f,p+".completed");f=__ae_own(o,"total");if(f===undefined||f===null)__ae_fail(p+".total","missing required field");input.total=__ae_dec_int(f,p+".total");try{return TodoSummary(input);}catch(e){return __ae_fail(p,__ae_errmsg(e));}}
+function normalize_todo(raw){return Todo({id:raw.id,title:raw.title,priority:raw.priority,category:raw.category,done:raw.done,pinned:raw.pinned,archived:raw.archived,created_at:raw.created_at});}
+function is_valid_category(category){return(((__ae_eq(category,"Uncategorized")||__ae_eq(category,"Work"))||__ae_eq(category,"Personal"))||__ae_eq(category,"Study"));}
+function validate_todo_fields(title,priority,category){const clean=title.trim();if(((len(clean)<1)||(len(clean)>120))){return err("Enter a title between 1 and 120 characters.");}
+if((!((__ae_eq(priority,"High")||__ae_eq(priority,"Medium"))||__ae_eq(priority,"Low")))){return err("Select a valid priority.");}
+if((!is_valid_category(category))){return err("Select a valid category.");}
+return ok(clean);}
+const Todos={list(){const normalized=db.all("Todo").map((row)=>(normalize_todo(row)));return ok(normalized);},create(id,title,priority,category){let __d_4368;if((len(id.trim())>0)){__d_4368=id.trim();}else{__d_4368=uid();}
+const safe_id=__d_4368;{const __m_4437=db.find("Todo",safe_id);if(__m_4437&&__m_4437._tag==="Some"){const existing=__m_4437.value;return ok(normalize_todo(existing));}
+else if(__m_4437&&__m_4437._tag==="None"){}
+else{throw new Error("Non-exhaustive match");}}
+{const __m_4558=validate_todo_fields(title,priority,category);if(__m_4558&&__m_4558._tag==="Err"){const msg=__m_4558.error;return err(msg);}
+else if(__m_4558&&__m_4558._tag==="Ok"){const clean_title=__m_4558.value;const todo=Todo({id:safe_id,title:clean_title,priority:priority,category:category,done:false,pinned:false,archived:false,created_at:now()});db.insert("Todo",todo);return ok(todo);}
+else{throw new Error("Non-exhaustive match");}}},edit(id,title,priority,category){{const __m_5133=db.find("Todo",id);if(__m_5133&&__m_5133._tag==="None"){return err("Task not found.");}
+else if(__m_5133&&__m_5133._tag==="Some"){const raw=__m_5133.value;const existing=normalize_todo(raw);if(existing.archived){return err("Restore the task before editing it.");}
+{const __m_5371=validate_todo_fields(title,priority,category);if(__m_5371&&__m_5371._tag==="Err"){const msg=__m_5371.error;return err(msg);}
+else if(__m_5371&&__m_5371._tag==="Ok"){const clean_title=__m_5371.value;const updated=Todo({id:existing.id,title:clean_title,priority:priority,category:category,done:existing.done,pinned:existing.pinned,archived:existing.archived,created_at:existing.created_at});db.update("Todo",id,updated);return ok(updated);}
+else{throw new Error("Non-exhaustive match");}}}
+else{throw new Error("Non-exhaustive match");}}},set_done(id,done){{const __m_6043=db.find("Todo",id);if(__m_6043&&__m_6043._tag==="None"){return err("Task not found.");}
+else if(__m_6043&&__m_6043._tag==="Some"){const raw=__m_6043.value;const existing=normalize_todo(raw);if(existing.archived){return err("Restore the task before editing it.");}
+const updated=Todo({id:existing.id,title:existing.title,priority:existing.priority,category:existing.category,done:done,pinned:existing.pinned,archived:existing.archived,created_at:existing.created_at});db.update("Todo",id,updated);return ok(updated);}
+else{throw new Error("Non-exhaustive match");}}},set_pinned(id,pinned){{const __m_6773=db.find("Todo",id);if(__m_6773&&__m_6773._tag==="None"){return err("Task not found.");}
+else if(__m_6773&&__m_6773._tag==="Some"){const raw=__m_6773.value;const existing=normalize_todo(raw);if(existing.archived){return err("Restore the task before editing it.");}
+if(existing.done){return err("Only pending tasks can be pinned.");}
+const updated=Todo({id:existing.id,title:existing.title,priority:existing.priority,category:existing.category,done:existing.done,pinned:pinned,archived:existing.archived,created_at:existing.created_at});db.update("Todo",id,updated);return ok(updated);}
+else{throw new Error("Non-exhaustive match");}}},set_archived(id,archived){{const __m_7602=db.find("Todo",id);if(__m_7602&&__m_7602._tag==="None"){return err("Task not found.");}
+else if(__m_7602&&__m_7602._tag==="Some"){const raw=__m_7602.value;const existing=normalize_todo(raw);const updated=Todo({id:existing.id,title:existing.title,priority:existing.priority,category:existing.category,done:existing.done,pinned:existing.pinned,archived:archived,created_at:existing.created_at});db.update("Todo",id,updated);return ok(updated);}
+else{throw new Error("Non-exhaustive match");}}},};const __aetherSchema={"Todo":{validate:__ae_validate_Todo,fields:[{name:"id",kind:"text",opt:false},{name:"title",kind:"text",opt:false},{name:"priority",kind:"text",opt:false,def:()=>("Medium")},{name:"category",kind:"text",opt:false,def:()=>("Uncategorized")},{name:"done",kind:"bool",opt:false,def:()=>(false)},{name:"pinned",kind:"bool",opt:false,def:()=>(false)},{name:"archived",kind:"bool",opt:false,def:()=>(false)},{name:"created_at",kind:"int",opt:false,def:()=>(0)},]},};try{await db.__init(__aetherSchema);}catch(e){console.error("[aether] "+(e&&e.message?e.message:e));process.exit(1);}
+const __aetherRpc={"Todos.list":{arity:0,result:true,decode:(a)=>[]},"Todos.create":{arity:4,result:true,decode:(a)=>[__ae_dec_string(a[0],"id"),__ae_dec_string(a[1],"title"),__ae_dec_string(a[2],"priority"),__ae_dec_string(a[3],"category")]},"Todos.edit":{arity:4,result:true,decode:(a)=>[__ae_dec_string(a[0],"id"),__ae_dec_string(a[1],"title"),__ae_dec_string(a[2],"priority"),__ae_dec_string(a[3],"category")]},"Todos.set_done":{arity:2,result:true,decode:(a)=>[__ae_dec_string(a[0],"id"),__ae_dec_bool(a[1],"done")]},"Todos.set_pinned":{arity:2,result:true,decode:(a)=>[__ae_dec_string(a[0],"id"),__ae_dec_bool(a[1],"pinned")]},"Todos.set_archived":{arity:2,result:true,decode:(a)=>[__ae_dec_string(a[0],"id"),__ae_dec_bool(a[1],"archived")]},};const __aeRuntimeVersion="aether-v1.6.0";const __aeEmptyParams=Object.freeze(Object.create(null));const __aeEmptyAllowed=Object.freeze([]);function __ae_normStaticPath(raw){let s=typeof raw==="string"?raw:String(raw||"/");let end=s.length;const q=s.indexOf("?");if(q!==-1)end=q;const h=s.indexOf("#");if(h!==-1&&h<end)end=h;while(end>1&&s.charCodeAt(end-1)===47)end--;return end===s.length?s:s.slice(0,end);}
+function __ae_routeParts(path){const clean=__ae_normStaticPath(path);return clean.length>1?clean.slice(1).split("/"):[];}
+function __ae_makeTrieNode(){return{statics:null,param:null,byMethod:null,methods:null,viewRoute:null};}
+function __ae_insertTrie(root,parts,route){let node=root;const paramNames=[];for(let i=0;i<parts.length;i++){const part=parts[i];if(part.charCodeAt(0)===58){paramNames.push(part.slice(1));if(!node.param)node.param={next:__ae_makeTrieNode()};node=node.param.next;}else{if(!node.statics)node.statics=new Map();let next=node.statics.get(part);if(!next){next=__ae_makeTrieNode();node.statics.set(part,next);}
+node=next;}}
+const entry={route,paramNames};if(route.method){if(!node.byMethod){node.byMethod=new Map();node.methods=[];}
+if(!node.byMethod.has(route.method)){node.byMethod.set(route.method,entry);node.methods.push(route.method);}}else if(!node.viewRoute){node.viewRoute=entry;}}
+function __ae_routeTable(routes){const staticByMethod=new Map();const staticByPath=new Map();const staticAllowed=new Map();const trie=__ae_makeTrieNode();let hasDynamic=false;let fallback=routes[0];for(let i=0;i<routes.length;i++){const route=routes[i];const parts=__ae_routeParts(route.path);if(!parts.length)fallback=route;let isDynamic=false;for(let j=0;j<parts.length;j++){if(parts[j].charCodeAt(0)===58){isDynamic=true;break;}}
+if(isDynamic){hasDynamic=true;__ae_insertTrie(trie,parts,route);}else{const keyPath="/"+parts.join("/");if(route.method){const mKey=route.method+" "+keyPath;if(!staticByMethod.has(mKey))staticByMethod.set(mKey,route);let allowed=staticAllowed.get(keyPath);if(!allowed){allowed=[];staticAllowed.set(keyPath,allowed);}
+if(!allowed.includes(route.method))allowed.push(route.method);}else if(!staticByPath.has(keyPath)){staticByPath.set(keyPath,route);}
+__ae_insertTrie(trie,parts,route);}}
+return{trie,fallback,staticByMethod,staticByPath,staticAllowed,hasDynamic};}
+function __ae_trieWalk(node,clean,pos,len,hasPct,method,vals,allowedOut){if(pos>len){if(method!==null){if(node.byMethod){const hit=node.byMethod.get(method);if(hit)return hit;if(allowedOut&&node.methods){for(let i=0;i<node.methods.length;i++){const m=node.methods[i];if(!allowedOut.includes(m))allowedOut.push(m);}}}
+return null;}
+return node.viewRoute||null;}
+let slash=clean.indexOf("/",pos);const segEnd=slash===-1?len:slash;const nextPos=slash===-1?len+1:slash+1;let seg=clean.slice(pos,segEnd);if(hasPct&&seg.indexOf("%")!==-1){try{seg=decodeURIComponent(seg);}catch(_){}}
+if(node.statics){const child=node.statics.get(seg);if(child){const hit=__ae_trieWalk(child,clean,nextPos,len,hasPct,method,vals,allowedOut);if(hit)return hit;}}
+if(node.param&&seg.length>0){vals.push(seg);const hit=__ae_trieWalk(node.param.next,clean,nextPos,len,hasPct,method,vals,allowedOut);if(hit)return hit;vals.pop();}
+return null;}
+function __ae_matchRoute(table,pathname,method=null){const clean=__ae_normStaticPath(pathname);const hasPct=clean.indexOf("%")!==-1;if(!hasPct){if(method!==null){const exact=table.staticByMethod.get(method+" "+clean);if(exact)return{route:exact,params:__aeEmptyParams,allowedMethods:__aeEmptyAllowed};if(!table.hasDynamic){return{route:null,params:__aeEmptyParams,allowedMethods:table.staticAllowed.get(clean)||__aeEmptyAllowed};}}else{const exact=table.staticByPath.get(clean);if(exact)return{route:exact,params:__aeEmptyParams};if(!table.hasDynamic)return table.fallback?{route:table.fallback,params:__aeEmptyParams}:null;}}
+const vals=[];const len=clean.length;const startPos=len>1?1:len+1;const hit=__ae_trieWalk(table.trie,clean,startPos,len,hasPct,method,vals,null);if(hit){const params=hit.paramNames.length?Object.create(null):__aeEmptyParams;for(let i=0;i<hit.paramNames.length;i++)params[hit.paramNames[i]]=vals[i];return method!==null
+?{route:hit.route,params,allowedMethods:__aeEmptyAllowed}
+:{route:hit.route,params};}
+if(method!==null){const allowedMethods=[];__ae_trieWalk(table.trie,clean,startPos,len,hasPct,method,[],allowedMethods);return{route:null,params:__aeEmptyParams,allowedMethods};}
+return table.fallback?{route:table.fallback,params:__aeEmptyParams}:null;}
+function __ae_parseScalar(raw,kind,name){if(raw==null)throw new Error(`missing required parameter '${name}'`);const s=typeof raw==="string"?raw:String(raw);if(kind==="Int"){let start=0;let end=s.length;while(start<end&&s.charCodeAt(start)<=32)start++;while(end>start&&s.charCodeAt(end-1)<=32)end--;let i=start;if(i<end&&s.charCodeAt(i)===45)i++;if(i>=end)throw new Error(`parameter '${name}' must be a safe integer`);for(;i<end;i++){const c=s.charCodeAt(i);if(c<48||c>57)throw new Error(`parameter '${name}' must be a safe integer`);}
+const n=Number(start===0&&end===s.length?s:s.slice(start,end));if(!Number.isSafeInteger(n)){throw new Error(`parameter '${name}' must be a safe integer`);}
+return n;}
+if(kind==="Float"){const trimmed=s.trim();const n=Number(trimmed);if(!trimmed||!Number.isFinite(n))throw new Error(`parameter '${name}' must be a number`);return n;}
+if(kind==="Bool"){const l=s.trim().toLowerCase();if(l==="true"||l==="1")return true;if(l==="false"||l==="0")return false;throw new Error(`parameter '${name}' must be a boolean`);}
+return s;}
+function __ae_restJson(value){if(value==null||typeof value!=="object")return value;if(Array.isArray(value))return value.map(__ae_restJson);const keys=Object.keys(value);if(value._tag==="None"&&keys.length===1)return null;if(value._tag==="Some"&&keys.length===2&&Object.prototype.hasOwnProperty.call(value,"value")){return __ae_restJson(value.value);}
+const redact=typeof __ae_secretKeysFor==="function"?__ae_secretKeysFor(value):null;const out={};for(const k of keys){if(redact&&redact.has(k))continue;out[k]=__ae_restJson(value[k]);}
+return out;}
+function __ae_errStatusFromMsg(error){const m=/^([45]\d\d)\s*:\s*(.*)$/.exec(error);if(m)return{status:Number(m[1]),error:m[2]||error};const status=/not found|no encontrad/i.test(error)?404
+:/unauthorized|no autorizado/i.test(error)?401
+:/forbidden|denegado/i.test(error)?403
+:/conflict/i.test(error)?409
+:/too many/i.test(error)?429:400;return{status,error};}
+function __ae_httpResponse(route,result){if(route.returnsResult&&result?._tag==="Err"){const parsed=__ae_errStatusFromMsg(String(result.error||"Request failed"));return{status:parsed.status,payload:{error:parsed.error}};}
+if(route.returnsOption&&result?._tag==="None"){return{status:404,payload:{error:"Not found"}};}
+const wrapped=(route.returnsResult&&result?._tag==="Ok")
+||(route.returnsOption&&result?._tag==="Some");return{status:200,payload:__ae_restJson((wrapped?result.value:result)??null)};}
+function __ae_json_list(arr,itemFn){if(!Array.isArray(arr))return"[]";const len=arr.length;if(len===0)return"[]";let out="["+itemFn(arr[0]);for(let i=1;i<len;i++)out+=","+itemFn(arr[i]);return out+"]";}
+function __ae_httpResponseJson(route,result){if(route.returnsResult&&result?._tag==="Err"){const parsed=__ae_errStatusFromMsg(String(result.error||"Request failed"));return{status:parsed.status,json:'{"error":'+JSON.stringify(parsed.error)+'}'};}
+if(route.returnsOption&&result?._tag==="None"){return{status:404,json:'{"error":"Not found"}'};}
+const wrapped=(route.returnsResult&&result?._tag==="Ok")
+||(route.returnsOption&&result?._tag==="Some");const val=(wrapped?result.value:result)??null;if(route.serialize)return{status:200,json:route.serialize(val)};return{status:200,json:JSON.stringify(__ae_restJson(val))};}
+function __ae_rpcArguments(meta,body){if(!body||typeof body!=="object"||Array.isArray(body)){throw new Error('body must be a JSON object like { "args": [...] }');}
+const args=body.args===undefined?[]:body.args;if(!Array.isArray(args))throw new Error("'args' must be an array");if(!meta)throw new Error("Unknown RPC method");if(args.length!==meta.arity)throw new Error(`expected ${meta.arity} argument(s), got ${args.length}`);return meta.decode(args);}
+function __ae_dataFailure(error){if(error?.__aeValidation||error?.__aeImmutable)return{status:400,message:error.message};if(error?.__aeConflict||error?.code==="23505"||
+error?.code==="ER_DUP_ENTRY"||error?.errno===1062||
+error?.code===11000||
+error?.code==="SQLITE_CONSTRAINT_UNIQUE"||error?.code==="SQLITE_CONSTRAINT_PRIMARYKEY"||
+error?.errcode===2067||error?.errcode===1555||
+/^UNIQUE constraint failed:/.test(error?.message||"")){return{status:409,message:"A record with this unique value already exists"};}
+return null;}
+const __aetherHttpRoutes=[];const __ae_httpTable=__ae_routeTable(__aetherHttpRoutes);const __aetherPolicy={};const __aetherOpenApiJson="{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"My Tasks — Onza Todo\",\"version\":\"1.0.0\",\"description\":\"Generated by Onza v1.6.0\"},\"paths\":{\"/_aether/rpc/Todos/create\":{\"post\":{\"operationId\":\"rpc.Todos.create\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.create(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/edit\":{\"post\":{\"operationId\":\"rpc.Todos.edit\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.edit(id: String, title: String, priority: String, category: String)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"},{\"type\":\"string\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/list\":{\"post\":{\"operationId\":\"rpc.Todos.list\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.list()\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"net\"]}},\"/_aether/rpc/Todos/set_archived\":{\"post\":{\"operationId\":\"rpc.Todos.set_archived\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_archived(id: String, archived: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_done\":{\"post\":{\"operationId\":\"rpc.Todos.set_done\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_done(id: String, done: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}},\"/_aether/rpc/Todos/set_pinned\":{\"post\":{\"operationId\":\"rpc.Todos.set_pinned\",\"tags\":[\"RPC: Todos\"],\"summary\":\"Todos.set_pinned(id: String, pinned: Bool)\",\"requestBody\":{\"required\":true,\"content\":{\"application/json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"args\":{\"type\":\"array\",\"prefixItems\":[{\"type\":\"string\"},{\"type\":\"boolean\"}]}},\"required\":[\"args\"]}}}},\"responses\":{\"200\":{\"description\":\"RPC result envelope { result }\"},\"400\":{\"description\":\"Invalid arguments or model constraint\"},\"409\":{\"description\":\"Duplicate unique value\"},\"415\":{\"description\":\"Expected application/json\"}},\"x-aether-uses\":[\"db.read\",\"db.write\",\"net\"]}}},\"components\":{\"securitySchemes\":{\"BearerAuth\":{\"type\":\"http\",\"scheme\":\"bearer\",\"bearerFormat\":\"Aether-HMAC\"}},\"schemas\":{\"Todo\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"title\":{\"type\":\"string\",\"minLength\":1},\"priority\":{\"type\":\"string\"},\"category\":{\"type\":\"string\"},\"done\":{\"type\":\"boolean\"},\"pinned\":{\"type\":\"boolean\"},\"archived\":{\"type\":\"boolean\"},\"created_at\":{\"type\":\"integer\"}},\"required\":[\"id\",\"title\"]},\"TodoSummary\":{\"type\":\"object\",\"properties\":{\"pending\":{\"type\":\"integer\"},\"completed\":{\"type\":\"integer\"},\"total\":{\"type\":\"integer\"}},\"required\":[\"pending\",\"completed\",\"total\"]},\"ErrorResponse\":{\"type\":\"object\",\"properties\":{\"error\":{\"type\":\"string\"}},\"required\":[\"error\"]}}}}";const __aetherJobs=[];const __aetherWorkers=[];__ae_queue_register(__aetherWorkers);const __aetherServices={Todos};const __aetherAuthMeta={};const __aeNeedsReqStore=false;const __aeHasHooks=false;const __aeUseHookPipeline=false;const __aeCompilerName="Onza";const __aeHasViews=true;const __dirname=path.dirname(fileURLToPath(import.meta.url));const WEB_DIR=path.resolve(__dirname,"../web");const PORT=process.env.PORT!==undefined&&process.env.PORT!==""?Number(process.env.PORT):3000;const __aeHost=process.env.ORKALIO_HOST||undefined;const __aeOrigins=process.env.ORKALIO_ORIGINS===undefined?null:new Set(process.env.ORKALIO_ORIGINS.split(",").map(value=>{const text=value.trim();let url;try{url=new URL(text);}catch{}
+if(!url||!["https:","http:"].includes(url.protocol)||url.origin!==text){throw new Error("ORKALIO_ORIGINS expects a comma-separated list of exact HTTP(S) origins");}
+return text;}));function __aeOriginAllowed(origin){return!__aeOrigins||origin==null||__aeOrigins.has(origin);}
+const MIME={".html":"text/html; charset=utf-8",".js":"application/javascript; charset=utf-8",".mjs":"application/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json; charset=utf-8",".map":"application/json; charset=utf-8",".svg":"image/svg+xml",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".webp":"image/webp",".ico":"image/x-icon",".txt":"text/plain; charset=utf-8",".md":"text/markdown; charset=utf-8",".pdf":"application/pdf",".gif":"image/gif",".csv":"text/csv; charset=utf-8",".mp4":"video/mp4",".mp3":"audio/mpeg",".zip":"application/zip",};let __aeDevHook=null;if(process.env.AETHER_DEV_HOOK){try{const mod=await import(process.env.AETHER_DEV_HOOK);__aeDevHook=mod&&(mod.default||mod);}catch(e){console.error("[aether] Failed to load AETHER_DEV_HOOK:",e);}}
+const __aeMetrics={startedAt:Date.now(),httpRequests:0,httpErrors:0,rpcCalls:0,restCalls:0,cacheHits:0,cacheMisses:0,rateLimited:0,dbWrites:0,latencies:[],latencyIdx:0,routes:Object.create(null),};function __aeRecordMetric(method,pathname,status,durMs){if(pathname==="/_aether/metrics")return;__aeMetrics.httpRequests+=1;if(status>=400)__aeMetrics.httpErrors+=1;if(__aeMetrics.latencies.length<512)__aeMetrics.latencies.push(durMs);else{__aeMetrics.latencies[__aeMetrics.latencyIdx]=durMs;__aeMetrics.latencyIdx=(__aeMetrics.latencyIdx+1)%512;}
+const key=`${method} ${pathname}`;__aeMetrics.routes[key]=(__aeMetrics.routes[key]||0)+1;}
+function __aeMetricsSnapshot(){const ws=__aeWsStats(null);const xs=__aeMetrics.latencies.slice().sort((a,b)=>a-b);const avg=xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:0;const p95=xs.length?xs[Math.min(xs.length-1,Math.floor(xs.length*0.95))]:0;return{runtime:__aeRuntimeVersion,uptime_seconds:Number(((Date.now()-__aeMetrics.startedAt)/1000).toFixed(2)),http_requests_total:__aeMetrics.httpRequests,http_errors_total:__aeMetrics.httpErrors,rpc_calls_total:__aeMetrics.rpcCalls,rest_calls_total:__aeMetrics.restCalls,cache_hits_total:__aeMetrics.cacheHits,cache_misses_total:__aeMetrics.cacheMisses,rate_limited_total:__aeMetrics.rateLimited,db_writes_total:__aeMetrics.dbWrites,ws_active_clients:ws.total,sse_active_clients:__aeLiveClients.size,http_duration_ms_avg:Number(avg.toFixed(3)),http_duration_ms_p95:Number(p95.toFixed(3)),routes:__aeMetrics.routes,};}
+function __aeMetricsPrometheus(){const s=__aeMetricsSnapshot();return['# HELP aether_uptime_seconds Process uptime in seconds.','# TYPE aether_uptime_seconds gauge',`aether_uptime_seconds ${s.uptime_seconds}`,'# HELP aether_http_requests_total Total HTTP requests handled.','# TYPE aether_http_requests_total counter',`aether_http_requests_total ${s.http_requests_total}`,'# HELP aether_http_errors_total Total HTTP 4xx/5xx responses.','# TYPE aether_http_errors_total counter',`aether_http_errors_total ${s.http_errors_total}`,'# HELP aether_rpc_calls_total Total typed RPC calls handled.','# TYPE aether_rpc_calls_total counter',`aether_rpc_calls_total ${s.rpc_calls_total}`,'# HELP aether_rest_calls_total Total declarative REST/Webhook route calls handled.','# TYPE aether_rest_calls_total counter',`aether_rest_calls_total ${s.rest_calls_total}`,'# HELP aether_cache_hits_total Response cache hits.','# TYPE aether_cache_hits_total counter',`aether_cache_hits_total ${s.cache_hits_total}`,'# HELP aether_cache_misses_total Response cache misses.','# TYPE aether_cache_misses_total counter',`aether_cache_misses_total ${s.cache_misses_total}`,'# HELP aether_rate_limited_total Requests rejected with HTTP 429.','# TYPE aether_rate_limited_total counter',`aether_rate_limited_total ${s.rate_limited_total}`,'# HELP aether_db_writes_total Total committed database write mutations.','# TYPE aether_db_writes_total counter',`aether_db_writes_total ${s.db_writes_total}`,'# HELP aether_ws_active_clients Currently connected WebSocket clients.','# TYPE aether_ws_active_clients gauge',`aether_ws_active_clients ${s.ws_active_clients}`,'# HELP aether_sse_active_clients Currently connected Live SSE clients.','# TYPE aether_sse_active_clients gauge',`aether_sse_active_clients ${s.sse_active_clients}`,'# HELP aether_http_duration_ms_avg Rolling average HTTP duration in milliseconds.','# TYPE aether_http_duration_ms_avg gauge',`aether_http_duration_ms_avg ${s.http_duration_ms_avg}`,'# HELP aether_http_duration_ms_p95 Rolling 95th percentile HTTP duration in milliseconds.','# TYPE aether_http_duration_ms_p95 gauge',`aether_http_duration_ms_p95 ${s.http_duration_ms_p95}`,"",].join("\n");}
+const __aeLogJson=process.env.AETHER_LOG==="json";const __aeReqPrefix="ae-"+Date.now().toString(36)+"-";let __aeReqSeq=0;function __aeNextReqId(incoming){if(incoming){const s=String(incoming).trim();if(/^[A-Za-z0-9_.:-]{1,128}$/.test(s))return s;}
+return __aeReqPrefix+(++__aeReqSeq).toString(36);}
+function __aeAcceptsGzip(hdr){return Boolean(hdr&&/\bgzip\b/i.test(String(hdr)));}
+function __aeApplyMetaHeaders(hdrs,origin,reqId,dur){if(__aeOrigins){delete hdrs["Access-Control-Allow-Origin"];if(__aeOrigins.has(origin))hdrs["Access-Control-Allow-Origin"]=origin;hdrs["Vary"]=hdrs["Vary"]?hdrs["Vary"]+", Origin":"Origin";}
+if(!hdrs["X-Request-Id"])hdrs["X-Request-Id"]=reqId;if(!hdrs["Server-Timing"])hdrs["Server-Timing"]=`app;dur=${dur.toFixed(2)}`;if(!hdrs["Access-Control-Expose-Headers"])hdrs["Access-Control-Expose-Headers"]="X-Request-Id, Server-Timing";return hdrs;}
+function __aeWriteHead(req,res,pathname,reqHrStart,reqId,code,hdrs){const dur=Math.max(0,performance.now()-reqHrStart);if(!res.__aeMetricRecorded){res.__aeMetricRecorded=true;__aeRecordMetric(req.method||"GET",pathname,Number(code)||200,dur);}
+const merged=__aeApplyMetaHeaders(hdrs||{},req.headers.origin,reqId,dur);return res.writeHead(code,merged);}
+function sendRawJson(res,status,jsonStr,extraHeaders=null){const useGzip=jsonStr.length>=1024&&__aeAcceptsGzip(res.__aeAcceptEnc);let body;let byteLen;if(useGzip){body=__aeNodeZlib.gzipSync(Buffer.from(jsonStr,"utf8"),{level:6});byteLen=body.length;}else{body=jsonStr;byteLen=Buffer.byteLength(jsonStr);}
+const headers={"Content-Type":"application/json; charset=utf-8","Content-Length":String(byteLen),"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"strict-origin-when-cross-origin","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, PATCH, DELETE, OPTIONS",};if(useGzip){headers["Content-Encoding"]="gzip";headers["Vary"]="Accept-Encoding";}
+if(extraHeaders)Object.assign(headers,extraHeaders);if(res.__aeMeta){const m=res.__aeMeta;__aeWriteHead(m.req,res,m.pathname,m.start,m.reqId,status,headers);}else{res.writeHead(status,headers);}
+res.end(body);}
+function sendJson(res,status,payload,extraHeaders=null){sendRawJson(res,status,JSON.stringify(payload),extraHeaders);}
+const __aeOpenApiBuf=Buffer.from(__aetherOpenApiJson,"utf8");const __aeOpenApiGzip=__aeNodeZlib.gzipSync(__aeOpenApiBuf,{level:6});const __aeOpenApiEtag=`W/"oa-${crypto.createHash("sha1").update(__aeOpenApiBuf).digest("hex").slice(0, 12)}"`;const __aeStaticCache=new Map();const __aeCompressibleExts=new Set([".html",".js",".mjs",".css",".json",".map",".svg",".txt",".md"]);function __ae_getStaticAsset(filePath){let cached=__aeStaticCache.get(filePath);if(cached)return cached;const stat=__aeNodeFs.statSync(filePath);const raw=__aeNodeFs.readFileSync(filePath);const ext=path.extname(filePath);const mime=MIME[ext]||"application/octet-stream";const etag=`W/"${stat.size}-${Math.trunc(stat.mtimeMs)}"`;const gzip=__aeCompressibleExts.has(ext)&&raw.length>=1024
+?__aeNodeZlib.gzipSync(raw,{level:6})
+:null;cached={raw,gzip,etag,mime,ext};if(__aeStaticCache.size<256)__aeStaticCache.set(filePath,cached);return cached;}
+const __aeWebIndex=path.join(WEB_DIR,"index.html");const __aeSsr={on:__aeHasViews&&process.env.AETHER_SSR!=="0",file:path.join(__dirname,"ssr.mjs"),stamp:null,mod:null,warned:false};function __ae_wantsPage(req,pathname){return String(req.headers.accept||"").includes("text/html")||!/\.[A-Za-z0-9]{1,8}$/.test(pathname);}
+async function __ae_ssrPage(doc,pathname){if(!__aeSsr.on)return null;try{if(!__aeSsr.mod||__aeDevHook){if(!__aeNodeFs.existsSync(__aeSsr.file)){__aeSsr.mod=null;__aeSsr.on=Boolean(__aeDevHook);return null;}
+const stamp=__aeNodeFs.statSync(__aeSsr.file).mtimeMs;if(__aeSsr.stamp!==stamp){__aeSsr.mod=await import(new URL("./ssr.mjs?v="+stamp,import.meta.url).href);__aeSsr.stamp=stamp;}}
+return __aeSsr.mod.pageAsync
+?await __aeSsr.mod.pageAsync(doc,pathname,__aetherServices)
+:__aeSsr.mod.page(doc,pathname);}catch(e){if(!__aeSsr.warned){__aeSsr.warned=true;console.error("[aether] Server rendering is off, pages fall back to the static shell:",e&&e.message?e.message:e);}
+return null;}}
+let __aeDbWriteGen=0;const __aeCache={clear(){}};const __AETHER_DOCS_HTML=`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${__aeCompilerName} API Explorer</title><style>:root{--bg:#0b0f19;--surface:#131a2a;--border:#23304d;--text:#eef2ff;--muted:#94a3b8;--accent:#6366f1}*{box-sizing:border-box}body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}header{padding:20px 28px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;background:var(--surface)}.title{font-size:20px;font-weight:700;display:flex;align-items:center;gap:10px}.pill{font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(99,102,241,.2);color:#a5b4fc;font-weight:700}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}input,textarea{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font:13px ui-monospace,SFMono-Regular,monospace}a.btn,button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 13px;font-weight:600;font-size:13px;cursor:pointer;text-decoration:none}main{max-width:1040px;margin:24px auto;padding:0 20px 60px;display:flex;flex-direction:column;gap:14px}.op{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}.op-head{padding:12px 16px;display:flex;align-items:center;gap:10px;cursor:pointer;flex-wrap:wrap}.m{font-size:11px;font-weight:800;padding:3px 8px;border-radius:6px;text-transform:uppercase;min-width:58px;text-align:center}.m-get{background:rgba(16,185,129,.2);color:#6ee7b7}.m-post{background:rgba(99,102,241,.25);color:#a5b4fc}.m-put,.m-patch{background:rgba(245,158,11,.2);color:#fcd34d}.m-delete{background:rgba(244,63,94,.2);color:#fda4af}.path{font:14px ui-monospace,SFMono-Regular,monospace;font-weight:600}.meta{margin-left:auto;display:flex;gap:6px;font-size:11px;color:var(--muted)}.tag{padding:2px 7px;border-radius:999px;border:1px solid var(--border)}.op-body{display:none;padding:14px 16px;border-top:1px solid var(--border);gap:10px;flex-direction:column}.op.open .op-body{display:flex}pre{margin:0;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;font-size:12px;max-height:320px}</style></head><body><header><div class="title"><span>✦</span><span id="api-title">${__aeCompilerName} API Explorer</span><span class="pill">OpenAPI 3.1</span></div><div class="bar"><input id="bearer" placeholder="Bearer token (optional)" size="28"/><a class="btn" href="/_aether/openapi.json" target="_blank">openapi.json</a></div></header><main id="ops">Loading OpenAPI schema...</main><script>(async()=>{const s=await(await fetch("/_aether/openapi.json")).json();document.getElementById("api-title").textContent=(s.info&&s.info.title)||"${__aeCompilerName} API Explorer";const r=document.getElementById("ops");r.innerHTML="";const es=Object.entries(s.paths||{}).sort(([a],[b])=>a.startsWith("/_aether/")===b.startsWith("/_aether/")?a.localeCompare(b):a.startsWith("/_aether/")?1:-1);for(const[p,ms]of es)for(const[m,op]of Object.entries(ms)){const c=document.createElement("div");c.className="op";const b=[];if(op.security)b.push('<span class="tag">Bearer Auth</span>');if(op["x-aether-rate-limit-rpm"])b.push('<span class="tag">'+op["x-aether-rate-limit-rpm"]+' rpm</span>');if(op["x-aether-cache-ttl"])b.push('<span class="tag">cache '+op["x-aether-cache-ttl"]+'s</span>');c.innerHTML='<div class="op-head"><span class="m m-'+m+'">'+m+'</span><span class="path">'+p+'</span><div class="meta">'+b.join("")+'</div></div>';const bd=document.createElement("div");bd.className="op-body";const ui=document.createElement("input");ui.value=p;bd.appendChild(ui);let ra=null;if(["post","put","patch"].includes(m)){ra=document.createElement("textarea");ra.rows=3;ra.value=p.startsWith("/_aether/rpc/")?'{"args": []}':'{}';bd.appendChild(ra)}const bt=document.createElement("button");bt.textContent="Send "+m.toUpperCase();const o=document.createElement("pre");o.textContent="// Response will appear here";bt.onclick=async()=>{const h={},t=document.getElementById("bearer").value.trim();if(t)h.Authorization="Bearer "+t;const i={method:m.toUpperCase(),headers:h};if(ra){h["Content-Type"]="application/json";i.body=ra.value}const t0=performance.now(),res=await fetch(ui.value,i),tx=await res.text(),ms=Math.round(performance.now()-t0);let f=tx;try{f=JSON.stringify(JSON.parse(tx),null,2)}catch(_){}const ch=res.headers.get("x-aether-cache");o.textContent="HTTP "+res.status+" ("+ms+"ms)"+(ch?" [cache: "+ch+"]":"")+"\n\n"+f};bd.append(bt,o);c.querySelector(".op-head").onclick=()=>c.classList.toggle("open");c.appendChild(bd);r.appendChild(c)}})()</script></body></html>`;const MAX_BODY_BYTES=1024*1024;const MAX_UPLOAD_BYTES=5*1024*1024;const UPLOAD_ACCESS=process.env.ORKALIO_UPLOAD_ACCESS??"public";if(UPLOAD_ACCESS!=="public"&&UPLOAD_ACCESS!=="private"){throw new Error("ORKALIO_UPLOAD_ACCESS must be public or private");}
+const UPLOADS_DIR=process.env.AETHER_UPLOADS_DIR
+?path.resolve(process.env.AETHER_UPLOADS_DIR)
+:process.env.AETHER_DB_MEMORY==="1"
+?path.join(path.resolve(process.env.TMPDIR||"/tmp"),`aether-uploads-${process.pid}`)
+:path.resolve(__dirname,"../data/uploads");function readBodyBuffer(req,maxBytes=MAX_UPLOAD_BYTES){return new Promise((resolve,reject)=>{const chunks=[];let size=0;let aborted=false;req.on("data",(chunk)=>{if(aborted)return;const buf=Buffer.isBuffer(chunk)?chunk:Buffer.from(String(chunk));size+=buf.length;if(size>maxBytes){aborted=true;const err=new Error("Payload too large");err.statusCode=413;chunks.length=0;reject(err);return;}
+chunks.push(buf);});req.on("end",()=>{if(!aborted)resolve(Buffer.concat(chunks));});req.on("error",(e)=>{if(!aborted)reject(e);});});}
+function __aeParseMultipartFile(buf,contentType){const m=/boundary=(?:"([^"]+)"|([^\s;]+))/i.exec(String(contentType||""));if(!m)return null;const boundary=Buffer.from("--"+(m[1]||m[2]));let pos=buf.indexOf(boundary);while(pos>=0){pos+=boundary.length;if(buf[pos]===0x2d&&buf[pos+1]===0x2d)break;if(buf[pos]===0x0d&&buf[pos+1]===0x0a)pos+=2;const hdrEnd=buf.indexOf(Buffer.from("\r\n\r\n"),pos);if(hdrEnd<0)break;const hdrText=buf.subarray(pos,hdrEnd).toString("utf8");const nextBoundary=buf.indexOf(boundary,hdrEnd+4);const dataEnd=nextBoundary>=2?nextBoundary-2:buf.length;const fnMatch=/filename="([^"]+)"/i.exec(hdrText);if(fnMatch){const ctMatch=/content-type:\s*([^\r\n;]+)/i.exec(hdrText);return{filename:fnMatch[1],contentType:ctMatch?ctMatch[1].trim():"application/octet-stream",data:buf.subarray(hdrEnd+4,Math.max(hdrEnd+4,dataEnd)),};}
+pos=nextBoundary;}
+return null;}
+function __aeUploadDirectory(req,res){if(UPLOAD_ACCESS==="public")return UPLOADS_DIR;res.setHeader("Cache-Control","private, no-store");res.setHeader("Vary","Authorization");const user=extractBearerUser(req);if(!user||!user.id){sendJson(res,401,{error:"Sign in to access files"});return null;}
+const owner=crypto.createHash("sha256").update(user.id).digest("hex");return path.join(UPLOADS_DIR,".private",owner);}
+function __aeSaveUploadedFile(directory,filename,dataBuf,contentType){__aeNodeFs.mkdirSync(directory,{recursive:true,mode:0o700});const rawName=path.basename(String(filename||"upload.bin"));const safeName=rawName.replace(/[^a-zA-Z0-9._-]/g,"_").replace(/\.{2,}/g,"_").slice(0,80)||"upload.bin";const hash=UPLOAD_ACCESS==="private"?crypto.randomBytes(16).toString("hex")
+:crypto.createHash("sha256").update(dataBuf).digest("hex").slice(0,16);const key=`${hash}-${safeName}`;const fullPath=path.join(directory,key);__aeNodeFs.writeFileSync(fullPath,dataBuf,{mode:0o600});const ext=path.extname(safeName).toLowerCase();const mime=contentType&&contentType!=="application/octet-stream"
+?contentType
+:(MIME[ext]||"application/octet-stream");return{ok:true,id:key,filename:safeName,url:`/_aether/files/${key}`,size:dataBuf.length,content_type:mime};}
+function readBody(req){return new Promise((resolve,reject)=>{const chunks=[];let size=0;let aborted=false;req.on("data",(chunk)=>{if(aborted)return;const buf=Buffer.isBuffer(chunk)?chunk:Buffer.from(String(chunk));size+=buf.length;if(size>MAX_BODY_BYTES){aborted=true;const err=new Error("Payload too large");err.statusCode=413;reject(err);return;}
+chunks.push(buf);});req.on("end",()=>{if(!aborted)resolve(Buffer.concat(chunks).toString("utf8"));});req.on("error",(e)=>{if(!aborted)reject(e);});});}
+function extractBearerUser(req){const header=String(req.headers["authorization"]||"");if(!header.toLowerCase().startsWith("bearer "))return null;const token=header.slice(7).trim();return token?__aeVerifyToken(token):null;}
+const __aeCloudSync=(()=>{const rawUrl=String(process.env.AETHER_DB_URL||process.env.TURSO_DATABASE_URL||"").trim();const token=String(process.env.AETHER_DB_TOKEN||process.env.TURSO_AUTH_TOKEN||"").trim();if(db.driver==="postgres"||!rawUrl||process.env.AETHER_DB_MEMORY==="1"){return{enabled:false,mode:"local",pushed:0,errors:0,hydrate:async()=>{},enqueue(){},flush:async()=>{}};}
+const httpBase=rawUrl.replace(/^libsql:\/\//i,"https://").replace(/\/+$/,"");const endpoint=`${httpBase}/v2/pipeline`;let hydrating=false;let readyPromise=null;let pushed=0;let errors=0;let queue=Promise.resolve();async function execPipeline(stmts){const requests=stmts.map((s)=>({type:"execute",stmt:s.args?{sql:s.sql,args:s.args.map((a)=>({type:"text",value:String(a)}))}:{sql:s.sql},}));requests.push({type:"close"});const hdrs={"Content-Type":"application/json"};if(token)hdrs["Authorization"]=`Bearer ${token}`;const res=await fetch(endpoint,{method:"POST",headers:hdrs,body:JSON.stringify({requests})});if(!res.ok)throw new Error(`LibSQL HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);return res.json();}
+return{enabled:true,mode:"libsql-http",get pushed(){return pushed;},get errors(){return errors;},get ready(){return readyPromise;},hydrate(){if(readyPromise)return readyPromise;readyPromise=(async()=>{const models=Object.keys(__aetherSchema||{});if(models.length===0)return;hydrating=true;try{const stmts=[];for(const m of models){stmts.push({sql:`CREATE TABLE IF NOT EXISTS "${m}" (id TEXT PRIMARY KEY, _json TEXT NOT NULL)`});stmts.push({sql:`SELECT id, _json FROM "${m}"`});}
+const data=await execPipeline(stmts);const results=Array.isArray(data&&data.results)?data.results:[];for(let i=0;i<models.length;i++){const m=models[i];const sel=results[i*2+1];const rows=sel&&sel.response&&sel.response.result&&Array.isArray(sel.response.result.rows)
+?sel.response.result.rows
+:[];for(const row of rows){const rawJson=row[1]&&row[1].value!==undefined?row[1].value:row[1];if(typeof rawJson==="string"){try{db.upsert(m,JSON.parse(rawJson));}catch(_){}}}}}catch(e){errors+=1;console.error("[aether] cloud DB hydrate warning:",e&&e.message?e.message:e);}finally{hydrating=false;readyPromise=null;}})();return readyPromise;},enqueue(models){if(hydrating||!Array.isArray(models)||models.length===0)return;const snapshot=models.map((m)=>({name:m,rows:db.all(m)}));queue=queue.then(async()=>{try{const stmts=[];for(const{name,rows}of snapshot){stmts.push({sql:`CREATE TABLE IF NOT EXISTS "${name}" (id TEXT PRIMARY KEY, _json TEXT NOT NULL)`});stmts.push({sql:`DELETE FROM "${name}"`});for(const row of rows){stmts.push({sql:`INSERT OR REPLACE INTO "${name}" (id, _json) VALUES (?, ?)`,args:[String(row.id),JSON.stringify(row)],});}}
+await execPipeline(stmts);pushed+=1;}catch(e){errors+=1;console.error("[aether] cloud DB sync error:",e&&e.message?e.message:e);}});},async flush(){await queue;},};})();const __aeLiveClients=new Set();let __aeLiveSeq=0;if(db&&typeof db.__onChange==="function"){db.__onChange((models)=>{__aeDbWriteGen+=1;__aeMetrics.dbWrites+=1;__aeCache.clear();__aeCloudSync.enqueue(models);__aeLiveSeq+=1;for(const client of __aeLiveClients){const hit=client.filter?models.filter((m)=>client.filter.has(m)):models;if(hit.length===0)continue;try{client.res.write(`event: change\ndata: ${JSON.stringify({ models: hit, seq: __aeLiveSeq })}\n\n`);}catch(_){__aeLiveClients.delete(client);}}});}
+setInterval(()=>{for(const client of __aeLiveClients){try{client.res.write(": ping\n\n");}catch(_){__aeLiveClients.delete(client);}}},25000).unref();function __ae_reqCtx(req,pathname){const xff=req.headers["x-forwarded-for"];const fwd=xff?String(xff).split(",")[0].trim():"";const ip=fwd||(req.socket&&req.socket.remoteAddress)||"127.0.0.1";return{headers:req.headers||{},method:req.method||"GET",path:pathname||"/",ip};}
+function __ae_mergeReqHeaders(reqCtx,extraHdrs){if(!reqCtx||(!reqCtx.resHeaders&&(!reqCtx.setCookies||reqCtx.setCookies.length===0)))return extraHdrs;const merged=extraHdrs?Object.assign({},extraHdrs):{};if(reqCtx.resHeaders)Object.assign(merged,reqCtx.resHeaders);if(reqCtx.setCookies&&reqCtx.setCookies.length>0)merged["Set-Cookie"]=reqCtx.setCookies;return merged;}
+const __aeHandleHttp=async(req,res)=>{if(__aeCloudSync.ready){try{await __aeCloudSync.ready;}catch(_){}}
+const __reqHrStart=performance.now();const __reqId=__aeNextReqId(req.headers["x-request-id"]);res.__aeAcceptEnc=req.headers["accept-encoding"]||"";const rawUrl=req.url||"/";const qIdx=rawUrl.indexOf("?");let pathname=qIdx===-1?rawUrl:rawUrl.slice(0,qIdx);const search=qIdx===-1?"":rawUrl.slice(qIdx);if(pathname.charCodeAt(1)===95){if(pathname.startsWith("/_orkalio/"))pathname="/_aether/"+pathname.slice(10);else if(pathname.startsWith("/_onza/"))pathname="/_aether/"+pathname.slice(7);}
+let __cachedUrl=null;const getUrl=()=>__cachedUrl||(__cachedUrl=new URL(pathname+search,"http://localhost"));res.__aeMeta={req,pathname,start:__reqHrStart,reqId:__reqId};const writeHead=(code,hdrs)=>__aeWriteHead(req,res,pathname,__reqHrStart,__reqId,code,hdrs);if(__aeLogJson){res.on("finish",()=>{const ctx=__ae_reqCtx(req,pathname);console.log(JSON.stringify({ts:new Date().toISOString(),level:res.statusCode>=500?"error":res.statusCode>=400?"warn":"info",request_id:__reqId,method:ctx.method,path:ctx.path,status:res.statusCode,duration_ms:Number((performance.now()-__reqHrStart).toFixed(2)),ip:ctx.ip,}));});}
+if(!__aeOriginAllowed(req.headers.origin)){sendJson(res,403,{error:"Origin not allowed"});return;}
+if(req.method==="OPTIONS"){writeHead(204,{"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, PATCH, DELETE, OPTIONS",});res.end();return;}
+if(__aeDevHook&&typeof __aeDevHook.handleRequest==="function"){const handled=await __aeDevHook.handleRequest(req,res,getUrl());if(handled)return;}
+if(pathname.charCodeAt(1)===95){if(pathname==="/_aether/health"){const wsStats=__aeWsStats(null);const params=search?getUrl().searchParams:null;const deep=params&&(params.get("deep")==="1"||params.get("deep")==="true");const stores=typeof db.stores==="function"?db.stores():{default:{driver:db.driver}};let healthy=true;let checks=undefined;if(deep){checks={};const tDb=performance.now();try{if(typeof db.ping==="function")await db.ping();checks.db={ok:true,latency_ms:Number((performance.now()-tDb).toFixed(2))};}catch(e){healthy=false;checks.db={ok:false,error:String((e&&e.message)||e)};}
+const dnsHost=params.get("dns");if(dnsHost&&/^[A-Za-z0-9.-]{1,253}$/.test(dnsHost)){const tDns=performance.now();try{const dns=await import("node:dns/promises");const recs=await dns.lookup(dnsHost,{all:true});const addrs=[];for(const r of recs||[]){if(r&&r.address&&!addrs.includes(r.address))addrs.push(r.address);}
+checks.dns={ok:true,host:dnsHost,addresses:addrs,latency_ms:Number((performance.now()-tDns).toFixed(2))};}catch(e){healthy=false;checks.dns={ok:false,host:dnsHost,error:String((e&&e.message)||e)};}}}
+sendJson(res,healthy?200:503,{ok:healthy,runtime:__aeRuntimeVersion,db_driver:db.driver,stores,...(checks?{checks}:{}),cloud_sync:__aeCloudSync.mode,cloud_sync_pushed:__aeCloudSync.pushed,cloud_sync_errors:__aeCloudSync.errors,live_clients:__aeLiveClients.size,ws_clients:wsStats.total,services:Object.keys(__aetherServices),http_routes:__aetherHttpRoutes.length,jobs:__aetherJobs.length,workers:__aetherWorkers.length,openapi:"/_aether/openapi.json",docs:"/_aether/docs",metrics:"/_aether/metrics",queues:"/_aether/queues",mailbox:"/_aether/mailbox",ws:"/_aether/ws",upload:"/_aether/upload",});return;}
+if(pathname==="/_aether/queues"&&req.method==="GET"){sendJson(res,200,await __ae_queue_stats(),{"Cache-Control":"no-store"});return;}
+if(pathname==="/_aether/mailbox"&&req.method==="GET"){sendJson(res,200,{count:__aeMailbox.length,messages:__aeMailbox},{"Cache-Control":"no-store"});return;}
+if(pathname==="/_aether/metrics"&&req.method==="GET"){const wantJson=getUrl().searchParams.get("format")==="json"
+||String(req.headers["accept"]||"").includes("application/json");if(wantJson){sendJson(res,200,__aeMetricsSnapshot(),{"Cache-Control":"no-store"});}else{const text=__aeMetricsPrometheus();writeHead(200,{"Content-Type":"text/plain; version=0.0.4; charset=utf-8","Content-Length":String(Buffer.byteLength(text)),"Cache-Control":"no-store","Access-Control-Allow-Origin":"*",});res.end(text);}
+return;}
+if(pathname==="/_aether/upload"&&req.method==="POST"){const directory=__aeUploadDirectory(req,res);if(!directory)return;try{const ct=String(req.headers["content-type"]||"application/octet-stream");const multipart=ct.toLowerCase().includes("multipart/form-data");const rawBuf=await readBodyBuffer(req,MAX_UPLOAD_BYTES+(multipart?16*1024:0));if(rawBuf.length===0){sendJson(res,400,{error:"Empty upload payload"});return;}
+if(multipart){const part=__aeParseMultipartFile(rawBuf,ct);if(!part||!part.data||part.data.length===0){sendJson(res,400,{error:"Multipart upload missing file part"});return;}
+if(part.data.length>MAX_UPLOAD_BYTES){sendJson(res,413,{error:"Uploaded file exceeds 5 MiB limit"});return;}
+sendJson(res,201,__aeSaveUploadedFile(directory,part.filename,part.data,part.contentType));return;}
+if(ct.toLowerCase().includes("application/json")){const parsed=JSON.parse(rawBuf.toString("utf8"));const b64=String(parsed.data_base64||parsed.data||"").replace(/^data:[^;]+;base64,/,"");if(!b64){sendJson(res,400,{error:"JSON upload requires 'data_base64'"});return;}
+const dataBuf=Buffer.from(b64,"base64");if(dataBuf.length>MAX_UPLOAD_BYTES){sendJson(res,413,{error:"Uploaded file exceeds 5 MiB limit"});return;}
+sendJson(res,201,__aeSaveUploadedFile(directory,parsed.filename||"upload.bin",dataBuf,parsed.content_type||"application/octet-stream"));return;}
+const headerName=String(req.headers["x-filename"]||getUrl().searchParams.get("filename")||"upload.bin");sendJson(res,201,__aeSaveUploadedFile(directory,headerName,rawBuf,ct.split(";")[0].trim()));}catch(e){if(e&&e.statusCode===413){sendJson(res,413,{error:"Uploaded file exceeds 5 MiB limit"});return;}
+sendJson(res,400,{error:"Upload failed"});}
+return;}
+if(pathname.startsWith("/_aether/files/")&&req.method==="GET"){const directory=__aeUploadDirectory(req,res);if(!directory)return;const rawKey=pathname.slice("/_aether/files/".length);if(!/^(?:[a-f0-9]{16}|[a-f0-9]{32})-[a-zA-Z0-9._-]{1,80}$/.test(rawKey)||rawKey.includes("..")){sendJson(res,400,{error:"Invalid file key"});return;}
+const target=path.join(directory,rawKey);if(!__aeNodeFs.existsSync(target)||__aeNodeFs.statSync(target).isDirectory()){sendJson(res,404,{error:"File not found"});return;}
+const buf=__aeNodeFs.readFileSync(target);if(UPLOAD_ACCESS==="private"){writeHead(200,{"Content-Type":"application/octet-stream","Content-Disposition":'attachment; filename="'+rawKey.slice(rawKey.indexOf("-")+1)+'"',"Content-Length":String(buf.length),"X-Content-Type-Options":"nosniff","Access-Control-Allow-Origin":"*"});res.end(buf);return;}
+const etag=`W/"f-${rawKey.slice(0, 16)}-${buf.length}"`;if(req.headers["if-none-match"]===etag){writeHead(304,{ETag:etag,"Access-Control-Allow-Origin":"*"});res.end();return;}
+const ext=path.extname(rawKey).toLowerCase();writeHead(200,{"Content-Type":MIME[ext]||"application/octet-stream","Content-Length":String(buf.length),"ETag":etag,"Cache-Control":"public, max-age=31536000, immutable","X-Content-Type-Options":"nosniff","Access-Control-Allow-Origin":"*",});res.end(buf);return;}
+if(pathname==="/_aether/ws/stats"&&req.method==="GET"){sendJson(res,200,__aeWsStats(getUrl().searchParams.get("channel")));return;}
+if(pathname==="/_aether/ws/publish"&&req.method==="POST"){try{const raw=await readBody(req);const parsed=raw?JSON.parse(raw):{};const ch=String(parsed.channel||"default");const payload=String(parsed.payload??"");const recipients=typeof __aeWsBroadcast==="function"?__aeWsBroadcast(ch,payload):0;sendJson(res,200,{ok:true,channel:ch,recipients});}catch(e){sendJson(res,400,{error:String(e&&e.message?e.message:"Invalid JSON")});}
+return;}
+if(pathname==="/_aether/openapi.json"){if(req.headers["if-none-match"]===__aeOpenApiEtag){writeHead(304,{ETag:__aeOpenApiEtag,"Access-Control-Allow-Origin":"*"});res.end();return;}
+const acceptGzip=__aeAcceptsGzip(res.__aeAcceptEnc);const body=acceptGzip?__aeOpenApiGzip:__aeOpenApiBuf;const hdrs={"Content-Type":"application/json; charset=utf-8","Content-Length":String(body.length),"ETag":__aeOpenApiEtag,"Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff","Access-Control-Allow-Origin":"*",};if(acceptGzip){hdrs["Content-Encoding"]="gzip";hdrs["Vary"]="Accept-Encoding";}
+writeHead(200,hdrs);res.end(body);return;}
+if(pathname==="/_aether/docs"){writeHead(200,{"Content-Type":"text/html; charset=utf-8","Content-Length":String(Buffer.byteLength(__AETHER_DOCS_HTML)),"X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin",});res.end(__AETHER_DOCS_HTML);return;}
+if(pathname==="/_aether/events"){if(req.method!=="GET"){sendJson(res,405,{error:"Method Not Allowed: /_aether/events requires GET"});return;}
+const rawModels=getUrl().searchParams.get("models");const filter=rawModels
+?new Set(rawModels.split(",").map((s)=>s.trim()).filter(Boolean))
+:null;writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no","Access-Control-Allow-Origin":"*",});res.write(": connected\n\n");const client={res,filter};__aeLiveClients.add(client);req.on("close",()=>__aeLiveClients.delete(client));return;}
+if(pathname.startsWith("/_aether/rpc/")){if(req.method!=="POST"){sendJson(res,405,{error:"Method Not Allowed: RPC endpoints require POST"});return;}
+const contentType=String(req.headers["content-type"]||"").toLowerCase();if(!contentType.includes("application/json")){sendJson(res,415,{error:"Content-Type must be application/json"});return;}
+const parts=pathname.slice("/_aether/rpc/".length).split("/");const[svcName,methodName]=parts;const svc=Object.prototype.hasOwnProperty.call(__aetherServices,svcName)
+?__aetherServices[svcName]
+:null;if(!svc||!Object.prototype.hasOwnProperty.call(svc,methodName)||typeof svc[methodName]!=="function"){sendJson(res,404,{error:`Unknown RPC endpoint ${svcName}.${methodName}`});return;}
+const reqUser=__aeNeedsReqStore?extractBearerUser(req):null;const requiredAuth=__aetherAuthMeta[`${svcName}.${methodName}`];if(requiredAuth==="user"||requiredAuth==="admin"){if(!reqUser){sendJson(res,401,{error:"Unauthorized: missing or invalid token"});return;}
+if(requiredAuth==="admin"&&reqUser.role!=="admin"){sendJson(res,403,{error:"Forbidden: admin role required"});return;}}
+try{const raw=await readBody(req);let parsed;try{parsed=raw?JSON.parse(raw):{args:[]};}catch(_){sendJson(res,400,{error:"Invalid JSON body"});return;}
+const rpcKey=`${svcName}.${methodName}`;const policy=Object.prototype.hasOwnProperty.call(__aetherPolicy,rpcKey)?__aetherPolicy[rpcKey]:null;const reqCtx=(policy&&policy.rateLimit>0)||__aeNeedsReqStore?__ae_reqCtx(req,pathname):null;let extraHdrs=null;if(policy&&policy.rateLimit>0){const rl=__ae_checkRateLimit(`${reqCtx.ip}:rpc:${rpcKey}`,policy.rateLimit);if(rl.headers)extraHdrs=Object.assign({},rl.headers);if(!rl.ok){__aeMetrics.rateLimited+=1;sendJson(res,429,{error:"Too Many Requests"},extraHdrs);return;}}
+const cacheKey=policy&&policy.cacheTtl>0
+?`rpc:${rpcKey}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}:${raw}`
+:null;if(cacheKey){const hit=__ae_cacheGet(cacheKey);if(hit){__aeMetrics.cacheHits+=1;__aeMetrics.rpcCalls+=1;if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="HIT";sendJson(res,hit.status,hit.payload,extraHdrs);return;}}
+const rpcMeta=Object.prototype.hasOwnProperty.call(__aetherRpc,rpcKey)?__aetherRpc[rpcKey]:null;let args;try{args=__ae_rpcArguments(rpcMeta,parsed);}catch(e){const msg=`Invalid RPC arguments for ${rpcKey}: ${e && e.message ? e.message : e}`;if(rpcMeta&&rpcMeta.result){sendJson(res,200,{result:err(msg)});}else{sendJson(res,400,{error:msg});}
+return;}
+const genBefore=__aeDbWriteGen;__aeMetrics.rpcCalls+=1;const runRpc=async()=>{if(__aeHasHooks){const blocked=await __ae_runBeforeHooks(pathname,rpcKey);if(blocked){const errPayload=await __ae_applyOnError(blocked.status,blocked.message,pathname);await __ae_runAfterHooks(pathname,blocked.status);sendJson(res,blocked.status,errPayload,__ae_mergeReqHeaders(reqCtx,extraHdrs));return;}}
+const result=await svc[methodName](...args);const payload={result:typeof __ae_redactRpc==="function"?__ae_redactRpc(result):result};if(cacheKey){__aeMetrics.cacheMisses+=1;__ae_cacheSet(cacheKey,200,payload,policy.cacheTtl,genBefore);if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="MISS";}
+if(__aeHasHooks)await __ae_runAfterHooks(pathname,200);sendJson(res,200,payload,__ae_mergeReqHeaders(reqCtx,extraHdrs));};if(__aeNeedsReqStore){await __aeAuthStore.run({user:reqUser,req:reqCtx},runRpc);}else{await runRpc();}}catch(e){let errStatus=500;let errMsg="Internal RPC error";if(e&&e.statusCode===413){errStatus=413;errMsg="Request payload exceeds 1 MiB limit";}
+else if(e&&(e.statusCode===401||e.statusCode===403)){errStatus=e.statusCode;errMsg=e.message||"Unauthorized";}
+else{const failure=__ae_dataFailure(e);if(failure){errStatus=failure.status;errMsg=failure.message;}
+else console.error("[aether] RPC error:",e);}
+if(__aeHasHooks){const errCtx=__ae_reqCtx(req,pathname);await __aeAuthStore.run({user:reqUser,req:errCtx},async()=>{const errPayload=await __ae_applyOnError(errStatus,errMsg,pathname);await __ae_runAfterHooks(pathname,errStatus);sendJson(res,errStatus,errPayload,__ae_mergeReqHeaders(errCtx,null));});}else{sendJson(res,errStatus,{error:errMsg});}}
+return;}}
+if(__aetherHttpRoutes.length>0){const matched=__ae_matchRoute(__ae_httpTable,pathname,req.method||"GET");if(matched.route){const r=matched.route;const reqUser=(__aeNeedsReqStore||r.auth)?extractBearerUser(req):null;const reqCtx=(r.rateLimit>0||__aeNeedsReqStore)?__ae_reqCtx(req,pathname):null;const sendRestErr=async(status,message,hdrs=null)=>{if(__aeHasHooks){const ctxObj=reqCtx||__ae_reqCtx(req,pathname);await __aeAuthStore.run({user:reqUser,req:ctxObj},async()=>{const payload=await __ae_applyOnError(status,message,pathname);await __ae_runAfterHooks(pathname,status);sendJson(res,status,payload,__ae_mergeReqHeaders(ctxObj,hdrs));});}else{sendJson(res,status,{error:message},__ae_mergeReqHeaders(reqCtx,hdrs));}};if(r.auth==="user"||r.auth==="admin"){if(!reqUser){await sendRestErr(401,"Unauthorized: missing or invalid token");return;}
+if(r.auth==="admin"&&reqUser.role!=="admin"){await sendRestErr(403,"Forbidden: admin role required");return;}}
+try{let extraHdrs=null;if(r.rateLimit>0){const rl=__ae_checkRateLimit(`${reqCtx.ip}:http:${r.method}:${r.path}`,r.rateLimit);if(rl.headers)extraHdrs=Object.assign({},rl.headers);if(!rl.ok){__aeMetrics.rateLimited+=1;await sendRestErr(429,"Too Many Requests",extraHdrs);return;}}
+const cacheKey=r.cacheTtl>0&&r.method==="GET"
+?`http:${pathname}${search}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}`
+:null;if(cacheKey&&!__aeHasHooks){const hit=__ae_cacheGet(cacheKey);if(hit){__aeMetrics.cacheHits+=1;__aeMetrics.restCalls+=1;if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="HIT";if(typeof hit.payload==="string")sendRawJson(res,hit.status,hit.payload,extraHdrs);else sendJson(res,hit.status,hit.payload,extraHdrs);return;}}
+let rawBody="";let parsedJson=undefined;if(r.method==="POST"||r.method==="PUT"||r.method==="PATCH"){rawBody=await readBody(req);if(!r.rawBodyOnly&&rawBody.trim().length>0){try{parsedJson=JSON.parse(rawBody);}catch(_){await sendRestErr(400,"Invalid JSON body");return;}}}
+let args;try{args=r.extract(matched.params,r.usesQuery?getUrl():null,rawBody,parsedJson);}catch(e){await sendRestErr(400,String((e&&e.message)||e));return;}
+const genBefore=__aeDbWriteGen;__aeMetrics.restCalls+=1;const svc=__aetherServices[r.service];const routeKey=`${r.service}.${r.fnName}`;const runRoute=async()=>{if(__aeHasHooks){const blocked=await __ae_runBeforeHooks(pathname,routeKey);if(blocked){const errPayload=await __ae_applyOnError(blocked.status,blocked.message,pathname);await __ae_runAfterHooks(pathname,blocked.status);sendJson(res,blocked.status,errPayload,__ae_mergeReqHeaders(reqCtx,extraHdrs));return;}}
+if(cacheKey&&__aeHasHooks){const hit=__ae_cacheGet(cacheKey);if(hit){__aeMetrics.cacheHits+=1;if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="HIT";await __ae_runAfterHooks(pathname,hit.status);const hdrs=__ae_mergeReqHeaders(reqCtx,extraHdrs);if(typeof hit.payload==="string")sendRawJson(res,hit.status,hit.payload,hdrs);else sendJson(res,hit.status,hit.payload,hdrs);return;}}
+const result=await svc[r.fnName](...args);const{status:outStatus,json:outJson}=__ae_httpResponseJson(r,result);if(outStatus>=400&&__aeHasHooks&&__aetherOnError){let msg="Request failed";try{const p=JSON.parse(outJson);if(p&&typeof p.error==="string")msg=p.error;}catch(_){}
+const formatted=await __ae_applyOnError(outStatus,msg,pathname);await __ae_runAfterHooks(pathname,outStatus);sendJson(res,outStatus,formatted,__ae_mergeReqHeaders(reqCtx,extraHdrs));return;}
+if(cacheKey&&outStatus===200){__aeMetrics.cacheMisses+=1;__ae_cacheSet(cacheKey,outStatus,outJson,r.cacheTtl,genBefore);if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="MISS";}
+if(__aeHasHooks)await __ae_runAfterHooks(pathname,outStatus);sendRawJson(res,outStatus,outJson,__ae_mergeReqHeaders(reqCtx,extraHdrs));};if(__aeNeedsReqStore){await __aeAuthStore.run({user:reqUser,req:reqCtx},runRoute);}else{await runRoute();}}catch(e){if(e&&e.statusCode===413){await sendRestErr(413,"Request payload exceeds 1 MiB limit");return;}
+if(e&&(e.statusCode===401||e.statusCode===403)){await sendRestErr(e.statusCode,e.message||"Unauthorized");return;}
+const failure=__ae_dataFailure(e);if(failure){await sendRestErr(failure.status,failure.message);return;}
+console.error("[aether] HTTP route error:",e);await sendRestErr(500,"Internal server error");}
+return;}else if(matched.allowedMethods.length>0){sendJson(res,405,{error:`Method Not Allowed: ${req.method} ${pathname}`},{Allow:matched.allowedMethods.join(", ")});return;}}
+if(req.method!=="GET"&&req.method!=="HEAD"){sendJson(res,404,{error:`No route for ${req.method} ${pathname}`,routes:__aetherHttpRoutes.map((r)=>`${r.method} ${r.path}`),});return;}
+let relPath=pathname==="/"?"index.html":pathname.replace(/^\/+/,"");let filePath=path.resolve(WEB_DIR,relPath);const insideWeb=filePath===WEB_DIR||filePath.startsWith(WEB_DIR+path.sep);if(!insideWeb||!__aeNodeFs.existsSync(filePath)||__aeNodeFs.statSync(filePath).isDirectory()){filePath=path.join(WEB_DIR,"index.html");}
+if(__aeNodeFs.existsSync(filePath)){const ext=path.extname(filePath);let ssrHtml=null;if(__aeSsr.on&&filePath===__aeWebIndex&&__ae_wantsPage(req,pathname)){ssrHtml=await __ae_ssrPage(__aeNodeFs.readFileSync(filePath,"utf8"),pathname);}
+if(__aeDevHook){if(ext===".html"&&typeof __aeDevHook.transformHtml==="function"){const html=__aeDevHook.transformHtml(ssrHtml??__aeNodeFs.readFileSync(filePath,"utf8"));writeHead(200,{"Content-Type":MIME[ext]||"text/html; charset=utf-8"});res.end(html);return;}
+if(ssrHtml==null){writeHead(200,{"Content-Type":MIME[ext]||"application/octet-stream"});__aeNodeFs.createReadStream(filePath).pipe(res);return;}}
+if(ssrHtml!=null){const raw=Buffer.from(ssrHtml,"utf8");const etag=`W/"ssr-${crypto.createHash("sha1").update(raw).digest("hex").slice(0, 16)}"`;if(req.headers["if-none-match"]===etag){writeHead(304,{ETag:etag});res.end();return;}
+const useGzip=raw.length>=1024&&__aeAcceptsGzip(res.__aeAcceptEnc);const body=useGzip?__aeNodeZlib.gzipSync(raw,{level:4}):raw;const hdrs={"Content-Type":MIME[".html"],"Content-Length":String(body.length),"ETag":etag,"Cache-Control":"no-cache","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin","X-Aether-Render":"server",};if(useGzip){hdrs["Content-Encoding"]="gzip";hdrs["Vary"]="Accept-Encoding";}
+writeHead(200,hdrs);res.end(body);return;}
+const asset=__ae_getStaticAsset(filePath);if(req.headers["if-none-match"]===asset.etag){writeHead(304,{ETag:asset.etag});res.end();return;}
+const useGzip=Boolean(asset.gzip&&__aeAcceptsGzip(res.__aeAcceptEnc));const body=useGzip?asset.gzip:asset.raw;const hdrs={"Content-Type":asset.mime,"Content-Length":String(body.length),"ETag":asset.etag,"Cache-Control":asset.ext===".html"?"no-cache":"public, max-age=300","X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin",};if(useGzip){hdrs["Content-Encoding"]="gzip";hdrs["Vary"]="Accept-Encoding";}
+writeHead(200,hdrs);res.end(body);}else{writeHead(404,{"Content-Type":"text/plain"});res.end("Not found");}};function __aeWsEncodeText(text){const payload=Buffer.from(String(text),"utf8");const len=payload.length;if(len<126)return Buffer.concat([Buffer.from([0x81,len]),payload]);if(len<65536){const hdr=Buffer.alloc(4);hdr[0]=0x81;hdr[1]=126;hdr.writeUInt16BE(len,2);return Buffer.concat([hdr,payload]);}
+const hdr=Buffer.alloc(10);hdr[0]=0x81;hdr[1]=127;hdr.writeBigUInt64BE(BigInt(len),2);return Buffer.concat([hdr,payload]);}
+function __aeNodeWsUpgrade(req,socket){const url=new URL(req.url||"/","http://localhost");if(url.pathname.startsWith("/_orkalio/"))url.pathname="/_aether/"+url.pathname.slice(10);else if(url.pathname.startsWith("/_onza/"))url.pathname="/_aether/"+url.pathname.slice(7);if(url.pathname!=="/_aether/ws"||!__aeOriginAllowed(req.headers.origin)){socket.destroy();return;}
+const key=req.headers["sec-websocket-key"];if(!key){socket.destroy();return;}
+const accept=crypto
 .createHash("sha1")
-.update(String(key) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
-.digest("base64");
-socket.write(
-"HTTP/1.1 101 Switching Protocols\r\n" +
-"Upgrade: websocket\r\n" +
-"Connection: Upgrade\r\n" +
-`Sec-WebSocket-Accept: ${accept}\r\n\r\n`
-);
-const channel = url.searchParams.get("channel") || "default";
-const client = {
-send(text) {
-if (!socket.destroyed) socket.write(__aeWsEncodeText(text));
-},
-};
-__aeWsJoin(channel, client);
-let buf = Buffer.alloc(0);
-socket.on("data", (chunk) => {
-buf = Buffer.concat([buf, chunk]);
-while (buf.length >= 2) {
-const opcode = buf[0] & 0x0f;
-const masked = (buf[1] & 0x80) !== 0;
-let len = buf[1] & 0x7f;
-let offset = 2;
-if (len === 126) {
-if (buf.length < 4) return;
-len = buf.readUInt16BE(2);
-offset = 4;
-} else if (len === 127) {
-if (buf.length < 10) return;
-len = Number(buf.readBigUInt64BE(2));
-offset = 10;
-}
-const need = offset + (masked ? 4 : 0) + len;
-if (buf.length < need) return;
-let data = buf.subarray(offset + (masked ? 4 : 0), need);
-if (masked) {
-const mask = buf.subarray(offset, offset + 4);
-const unmasked = Buffer.alloc(len);
-for (let i = 0; i < len; i++) unmasked[i] = data[i] ^ mask[i & 3];
-data = unmasked;
-}
-buf = buf.subarray(need);
-if (opcode === 0x8) {
-socket.end();
-return;
-} else if (opcode === 0x9) {
-if (!socket.destroyed) socket.write(Buffer.concat([Buffer.from([0x8a, data.length]), data]));
-} else if (opcode === 0x1) {
-const msg = data.toString("utf8");
-let ch = channel;
-let payload = msg;
-try {
-const parsed = JSON.parse(msg);
-if (parsed && typeof parsed.payload === "string") {
-payload = parsed.payload;
-if (parsed.channel) ch = String(parsed.channel);
-}
-} catch (_) {}
-__aeWsBroadcast(ch, payload);
-}
-}
-});
-const cleanup = () => __aeWsLeave(channel, client);
-socket.on("close", cleanup);
-socket.on("error", cleanup);
-}
-let server;
-const __useBunNative = typeof Bun !== "undefined" && typeof Bun.serve === "function" && !__aeDevHook;
-if (__useBunNative) {
-const __aeBunRawJson = (webReq, pathname, method, reqHrStart, reqId, status, jsonStr, extraHdrs) => {
-const useGzip = jsonStr.length >= 1024 && __aeAcceptsGzip(webReq.headers.get("accept-encoding"));
-const body = useGzip ? __aeNodeZlib.gzipSync(Buffer.from(jsonStr, "utf8"), { level: 6 }) : jsonStr;
-const dur = Math.max(0, performance.now() - reqHrStart);
-__aeRecordMetric(method, pathname, status, dur);
-let hdrs;
-if (!useGzip && !extraHdrs && !__aeOrigins) {
-hdrs = {
-"Content-Type": "application/json; charset=utf-8",
-"X-Content-Type-Options": "nosniff",
-"X-Frame-Options": "DENY",
-"Referrer-Policy": "strict-origin-when-cross-origin",
-"Access-Control-Allow-Origin": "*",
-"Access-Control-Allow-Headers": "Content-Type, Authorization",
-"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-"X-Request-Id": reqId,
-"Server-Timing": `app;dur=${dur.toFixed(2)}`,
-};
-} else {
-hdrs = {
-"Content-Type": "application/json; charset=utf-8",
-"X-Content-Type-Options": "nosniff",
-"X-Frame-Options": "DENY",
-"Referrer-Policy": "strict-origin-when-cross-origin",
-"Access-Control-Allow-Origin": "*",
-"Access-Control-Allow-Headers": "Content-Type, Authorization",
-"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-};
-if (useGzip) {
-hdrs["Content-Encoding"] = "gzip";
-hdrs["Vary"] = "Accept-Encoding";
-}
-if (extraHdrs) Object.assign(hdrs, extraHdrs);
-__aeApplyMetaHeaders(hdrs, __aeOrigins ? webReq.headers.get("origin") : null, reqId, dur);
-}
-if (__aeLogJson) {
-const fwd = (webReq.headers.get("x-forwarded-for") || "").split(",")[0].trim();
-console.log(JSON.stringify({
-ts: new Date().toISOString(),
-request_id: reqId,
-method,
-path: pathname,
-status,
-duration_ms: Number(dur.toFixed(2)),
-ip: fwd || "127.0.0.1",
-}));
-}
-return new Response(body, { status, headers: hdrs });
-};
-const __aeBunJson = (webReq, pathname, method, reqHrStart, reqId, status, payload, extraHdrs) =>
-__aeBunRawJson(webReq, pathname, method, reqHrStart, reqId, status, JSON.stringify(payload), extraHdrs);
-const __aeBunFinishRoute = (webReq, pathname, method, reqHrStart, reqId, r, cacheKey, extraHdrs, result, genBefore) => {
-const { status: outStatus, json: outJson } = __ae_httpResponseJson(r, result);
-if (cacheKey && outStatus === 200) {
-__aeMetrics.cacheMisses += 1;
-__ae_cacheSet(cacheKey, outStatus, outJson, r.cacheTtl, genBefore);
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "MISS";
-}
-return __aeBunRawJson(webReq, pathname, method, reqHrStart, reqId, outStatus, outJson, extraHdrs);
-};
-const __aeBunHandleErr = (webReq, pathname, method, reqHrStart, reqId, e) => {
-if (e && e.statusCode === 413) return __aeBunJson(webReq, pathname, method, reqHrStart, reqId, 413, { error: "Request payload exceeds 1 MiB limit" }, null);
-if (e && (e.statusCode === 401 || e.statusCode === 403)) return __aeBunJson(webReq, pathname, method, reqHrStart, reqId, e.statusCode, { error: e.message || "Unauthorized" }, null);
-const failure = __ae_dataFailure(e);
-if (failure) return __aeBunJson(webReq, pathname, method, reqHrStart, reqId, failure.status, { error: failure.message }, null);
-console.error("[aether] HTTP route error:", e);
-return __aeBunJson(webReq, pathname, method, reqHrStart, reqId, 500, { error: "Internal server error" }, null);
-};
-const __aeBunInvoke = (webReq, rawUrl, pathname, method, reqHrStart, reqId, r, params, reqUser, reqCtx, cacheKey, extraHdrs, rawBody, parsedJson) => {
-let args;
-try {
-args = r.extract(params, r.usesQuery ? new URL(rawUrl) : null, rawBody, parsedJson);
-} catch (e) {
-return __aeBunJson(webReq, pathname, method, reqHrStart, reqId, 400, { error: String((e && e.message) || e) }, null);
-}
-const genBefore = __aeDbWriteGen;
-__aeMetrics.restCalls += 1;
-const svc = __aetherServices[r.service];
-try {
-const out = __aeNeedsReqStore
-? __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[r.fnName](...args))
-: svc[r.fnName](...args);
-if (out && typeof out.then === "function") {
-return out.then(
-(val) => __aeBunFinishRoute(webReq, pathname, method, reqHrStart, reqId, r, cacheKey, extraHdrs, val, genBefore),
-(e) => __aeBunHandleErr(webReq, pathname, method, reqHrStart, reqId, e)
-);
-}
-return __aeBunFinishRoute(webReq, pathname, method, reqHrStart, reqId, r, cacheKey, extraHdrs, out, genBefore);
-} catch (e) {
-return __aeBunHandleErr(webReq, pathname, method, reqHrStart, reqId, e);
-}
-};
-const __bunSrv = Bun.serve({
-port: PORT,
-...(__aeHost ? {hostname: __aeHost} : {}),
-fetch(webReq, bunServer) {
-if (__aeOrigins && !__aeOriginAllowed(webReq.headers.get("origin"))) {
-return Response.json({error: "Origin not allowed"}, {status: 403, headers: {Vary: "Origin"}});
-}
-const rawUrl = webReq.url;
-const slashIdx = rawUrl.indexOf("/", 8);
-const pathAndQuery = slashIdx === -1 ? "/" : rawUrl.slice(slashIdx);
-const qIdx = pathAndQuery.indexOf("?");
-let pathname = qIdx === -1 ? pathAndQuery : pathAndQuery.slice(0, qIdx);
-const search = qIdx === -1 ? "" : pathAndQuery.slice(qIdx);
-if (pathname.charCodeAt(1) === 95 && pathname.startsWith("/_orkalio/")) {
-pathname = "/_aether/" + pathname.slice(10);
-}
-if (pathname.charCodeAt(1) === 95 && pathname === "/_aether/ws") {
-const ch = (new URL(rawUrl)).searchParams.get("channel") || "default";
-if (bunServer.upgrade(webReq, { data: { channel: ch } })) return;
-return new Response("WebSocket upgrade failed", { status: 400 });
-}
-const method = webReq.method;
-if (pathname.charCodeAt(1) !== 95 && __aetherHttpRoutes.length > 0 && method !== "OPTIONS" && !__aeCloudSync.ready) {
-const matched = __ae_matchRoute(__ae_httpTable, pathname, method);
-if (matched.route) {
-const r = matched.route;
-const __reqHrStart = performance.now();
-const __reqId = __aeNextReqId(webReq.headers.get("x-request-id"));
-let reqUser = null;
-if (__aeNeedsReqStore || r.auth) {
-const authHdr = webReq.headers.get("authorization") || "";
-if (authHdr.length > 7 && authHdr.slice(0, 7).toLowerCase() === "bearer ") {
-const tok = authHdr.slice(7).trim();
-if (tok) reqUser = __aeVerifyToken(tok);
-}
-}
-if (r.auth === "user" || r.auth === "admin") {
-if (!reqUser) return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, 401, { error: "No autorizado: token ausente o inválido" }, null);
-if (r.auth === "admin" && reqUser.role !== "admin") return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, 403, { error: "Acceso denegado: se requiere rol admin" }, null);
-}
-let reqCtx = null;
-if (r.rateLimit > 0 || __aeNeedsReqStore) {
-const headersObj = {};
-webReq.headers.forEach((v, k) => { headersObj[k.toLowerCase()] = v; });
-const fwd = (headersObj["x-forwarded-for"] || "").split(",")[0].trim();
-const ip = fwd || (bunServer.requestIP && bunServer.requestIP(webReq)?.address) || "127.0.0.1";
-reqCtx = { headers: headersObj, method, path: pathname, ip };
-}
-let extraHdrs = null;
-if (r.rateLimit > 0) {
-const rl = __ae_checkRateLimit(`${reqCtx.ip}:http:${r.method}:${r.path}`, r.rateLimit);
-if (rl.headers) extraHdrs = Object.assign({}, rl.headers);
-if (!rl.ok) {
-__aeMetrics.rateLimited += 1;
-return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, 429, { error: "Too Many Requests" }, extraHdrs);
-}
-}
-const cacheKey = r.cacheTtl > 0 && method === "GET"
-? `http:${pathname}${search}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}`
-: null;
-if (cacheKey) {
-const hit = __ae_cacheGet(cacheKey);
-if (hit) {
-__aeMetrics.cacheHits += 1;
-__aeMetrics.restCalls += 1;
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "HIT";
-return typeof hit.payload === "string"
-? __aeBunRawJson(webReq, pathname, method, __reqHrStart, __reqId, hit.status, hit.payload, extraHdrs)
-: __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, hit.status, hit.payload, extraHdrs);
-}
-}
-if (method === "POST" || method === "PUT" || method === "PATCH") {
-return webReq.arrayBuffer().then((ab) => {
-if (ab.byteLength > MAX_BODY_BYTES) {
-return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, 413, { error: "Request payload exceeds 1 MiB limit" }, null);
-}
-const rawBody = ab.byteLength ? Buffer.from(ab).toString("utf8") : "";
-let parsedJson = undefined;
-if (!r.rawBodyOnly && rawBody.trim().length > 0) {
-try { parsedJson = JSON.parse(rawBody); } catch (_) {
-return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, 400, { error: "Invalid JSON body" }, null);
-}
-}
-return __aeBunInvoke(webReq, rawUrl, pathname, method, __reqHrStart, __reqId, r, matched.params, reqUser, reqCtx, cacheKey, extraHdrs, rawBody, parsedJson);
-}, (e) => __aeBunHandleErr(webReq, pathname, method, __reqHrStart, __reqId, e));
-}
-return __aeBunInvoke(webReq, rawUrl, pathname, method, __reqHrStart, __reqId, r, matched.params, reqUser, reqCtx, cacheKey, extraHdrs, "", undefined);
-} else if (matched.allowedMethods.length > 0) {
-const __reqHrStart = performance.now();
-const __reqId = __aeNextReqId(webReq.headers.get("x-request-id"));
-return __aeBunJson(webReq, pathname, method, __reqHrStart, __reqId, 405, { error: `Method Not Allowed: ${method} ${pathname}` }, { Allow: matched.allowedMethods.join(", ") });
-}
-}
-const headers = {};
-webReq.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-return (async () => {
-const bodyBuf = (method !== "GET" && method !== "HEAD")
-? Buffer.from(await webReq.arrayBuffer())
-: Buffer.alloc(0);
-const req = Object.assign(new __AeEventEmitter(), {
-method,
-url: pathname + search,
-headers,
-socket: { remoteAddress: (bunServer.requestIP && bunServer.requestIP(webReq)?.address) || "127.0.0.1" },
-destroy() {},
-});
-return new Promise((resolve) => {
-let status = 200;
-const outHeaders = new Headers();
-let streamCtrl = null;
-let resolved = false;
-const chunks = [];
-const isStream = () => (outHeaders.get("content-type") || "").includes("text/event-stream");
-const res = Object.assign(new __AeEventEmitter(), {
-statusCode: 200,
-headersSent: false,
-setHeader(k, v) { outHeaders.set(k, String(v)); },
-writeHead(code, hdrs = {}) {
-status = code;
-this.statusCode = code;
-for (const [k, v] of Object.entries(hdrs)) if (v !== undefined) outHeaders.set(k, String(v));
-this.headersSent = true;
-if (isStream() && !resolved) {
-resolved = true;
-const rs = new ReadableStream({
-start(ctrl) { streamCtrl = ctrl; },
-cancel() { req.emit("close"); },
-});
-resolve(new Response(rs, { status, headers: outHeaders }));
-}
-},
-write(chunk) {
-const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-if (streamCtrl) { try { streamCtrl.enqueue(b); } catch (_) {} }
-else chunks.push(b);
-return true;
-},
-end(chunk) {
-if (chunk !== undefined) this.write(chunk);
-this.emit("finish");
-if (streamCtrl) { try { streamCtrl.close(); } catch (_) {} return; }
-if (!resolved) {
-resolved = true;
-resolve(new Response(status === 204 || status === 304 ? null : Buffer.concat(chunks), { status, headers: outHeaders }));
-}
-},
-});
-Promise.resolve(__aeHandleHttp(req, res)).catch((e) => {
-if (!resolved) {
-resolved = true;
-resolve(new Response(JSON.stringify({ error: "Internal server error" }), { status: 500, headers: { "Content-Type": "application/json" } }));
-}
-});
-queueMicrotask(() => {
-if (bodyBuf.length) req.emit("data", bodyBuf);
-req.emit("end");
-});
-});
-})();
-},
-websocket: {
-open(ws) {
-const ch = (ws.data && ws.data.channel) || "default";
-const client = { send(text) { ws.send(String(text)); } };
-ws.data = { channel: ch, client };
-__aeWsJoin(ch, client);
-},
-message(ws, raw) {
-const msg = typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8");
-let ch = (ws.data && ws.data.channel) || "default";
-let payload = msg;
-try {
-const parsed = JSON.parse(msg);
-if (parsed && typeof parsed.payload === "string") {
-payload = parsed.payload;
-if (parsed.channel) ch = String(parsed.channel);
-}
-} catch (_) {}
-__aeWsBroadcast(ch, payload);
-},
-close(ws) {
-if (ws.data && ws.data.client) __aeWsLeave(ws.data.channel, ws.data.client);
-},
-},
-});
-server = {
-address() { return { port: __bunSrv.port }; },
-close(cb) { try { __bunSrv.stop(true); } catch (_) {} if (cb) cb(); },
-closeAllConnections() {},
-listen(_p, _host, cb) { if (cb) cb(); },
-};
-} else {
-const __aeNodeSendDirect = (req, res, pathname, method, reqHrStart, reqId, status, jsonStr, extraHdrs) => {
-const useGzip = jsonStr.length >= 1024 && __aeAcceptsGzip(req.headers["accept-encoding"]);
-let body;
-let byteLen;
-if (useGzip) {
-body = __aeNodeZlib.gzipSync(Buffer.from(jsonStr, "utf8"), { level: 6 });
-byteLen = body.length;
-} else {
-body = jsonStr;
-byteLen = Buffer.byteLength(jsonStr);
-}
-const dur = Math.max(0, performance.now() - reqHrStart);
-__aeRecordMetric(method, pathname, status, dur);
-let headers;
-if (!useGzip && !extraHdrs && !__aeOrigins) {
-headers = {
-"Content-Type": "application/json; charset=utf-8",
-"Content-Length": String(byteLen),
-"X-Content-Type-Options": "nosniff",
-"X-Frame-Options": "DENY",
-"Referrer-Policy": "strict-origin-when-cross-origin",
-"Access-Control-Allow-Origin": "*",
-"Access-Control-Allow-Headers": "Content-Type, Authorization",
-"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-"X-Request-Id": reqId,
-"Server-Timing": `app;dur=${dur.toFixed(2)}`,
-};
-} else {
-headers = {
-"Content-Type": "application/json; charset=utf-8",
-"Content-Length": String(byteLen),
-"X-Content-Type-Options": "nosniff",
-"X-Frame-Options": "DENY",
-"Referrer-Policy": "strict-origin-when-cross-origin",
-"Access-Control-Allow-Origin": "*",
-"Access-Control-Allow-Headers": "Content-Type, Authorization",
-"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-};
-if (useGzip) {
-headers["Content-Encoding"] = "gzip";
-headers["Vary"] = "Accept-Encoding";
-}
-if (extraHdrs) Object.assign(headers, extraHdrs);
-__aeApplyMetaHeaders(headers, req.headers.origin, reqId, dur);
-}
-res.writeHead(status, headers);
-res.end(body);
-};
-const __aeNodeFinish = (req, res, pathname, method, reqHrStart, reqId, r, cacheKey, extraHdrs, result, genBefore) => {
-const { status: outStatus, json: outJson } = __ae_httpResponseJson(r, result);
-if (cacheKey && outStatus === 200) {
-__aeMetrics.cacheMisses += 1;
-__ae_cacheSet(cacheKey, outStatus, outJson, r.cacheTtl, genBefore);
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "MISS";
-}
-__aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, outStatus, outJson, extraHdrs);
-};
-const __aeNodeErr = (req, res, pathname, method, reqHrStart, reqId, e) => {
-if (e && e.statusCode === 413) { __aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, 413, '{"error":"Request payload exceeds 1 MiB limit"}', null); return; }
-if (e && (e.statusCode === 401 || e.statusCode === 403)) { __aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, e.statusCode, JSON.stringify({ error: e.message || "Unauthorized" }), null); return; }
-const failure = __ae_dataFailure(e);
-if (failure) { __aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, failure.status, JSON.stringify({ error: failure.message }), null); return; }
-console.error("[aether] HTTP route error:", e);
-__aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, 500, '{"error":"Internal server error"}', null);
-};
-server = __aeNodeHttp.createServer((req, res) => {
-const method = req.method || "GET";
-if (!__aeCloudSync.ready && !__aeLogJson && __aetherHttpRoutes.length > 0 && (method === "GET" || method === "DELETE" || method === "HEAD")) {
-const rawUrl = req.url || "/";
-if (rawUrl.charCodeAt(1) !== 95) {
-const qIdx = rawUrl.indexOf("?");
-const pathname = qIdx === -1 ? rawUrl : rawUrl.slice(0, qIdx);
-const search = qIdx === -1 ? "" : rawUrl.slice(qIdx);
-if (!__aeOrigins || __aeOriginAllowed(req.headers.origin)) {
-const matched = __ae_matchRoute(__ae_httpTable, pathname, method);
-if (matched.route) {
-const r = matched.route;
-const reqHrStart = performance.now();
-const reqId = __aeNextReqId(req.headers["x-request-id"]);
-const reqUser = (__aeNeedsReqStore || r.auth) ? extractBearerUser(req) : null;
-if (r.auth === "user" || r.auth === "admin") {
-if (!reqUser) { __aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, 401, '{"error":"No autorizado: token ausente o inválido"}', null); return; }
-if (r.auth === "admin" && reqUser.role !== "admin") { __aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, 403, '{"error":"Acceso denegado: se requiere rol admin"}', null); return; }
-}
-const reqCtx = (r.rateLimit > 0 || __aeNeedsReqStore) ? __ae_reqCtx(req, pathname) : null;
-let extraHdrs = null;
-if (r.rateLimit > 0) {
-const rl = __ae_checkRateLimit(`${reqCtx.ip}:http:${r.method}:${r.path}`, r.rateLimit);
-if (rl.headers) extraHdrs = Object.assign({}, rl.headers);
-if (!rl.ok) {
-__aeMetrics.rateLimited += 1;
-__aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, 429, '{"error":"Too Many Requests"}', extraHdrs);
-return;
-}
-}
-const cacheKey = r.cacheTtl > 0 && method === "GET"
-? `http:${pathname}${search}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}`
-: null;
-if (cacheKey) {
-const hit = __ae_cacheGet(cacheKey);
-if (hit) {
-__aeMetrics.cacheHits += 1;
-__aeMetrics.restCalls += 1;
-if (!extraHdrs) extraHdrs = {};
-extraHdrs["X-Aether-Cache"] = "HIT";
-__aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, hit.status, typeof hit.payload === "string" ? hit.payload : JSON.stringify(hit.payload), extraHdrs);
-return;
-}
-}
-let args;
-try {
-args = r.extract(matched.params, r.usesQuery ? new URL(pathname + search, "http://localhost") : null, "", undefined);
-} catch (e) {
-__aeNodeSendDirect(req, res, pathname, method, reqHrStart, reqId, 400, JSON.stringify({ error: String((e && e.message) || e) }), null);
-return;
-}
-const genBefore = __aeDbWriteGen;
-__aeMetrics.restCalls += 1;
-const svc = __aetherServices[r.service];
-try {
-const out = __aeNeedsReqStore
-? __aeAuthStore.run({ user: reqUser, req: reqCtx }, () => svc[r.fnName](...args))
-: svc[r.fnName](...args);
-if (out && typeof out.then === "function") {
-out.then(
-(val) => __aeNodeFinish(req, res, pathname, method, reqHrStart, reqId, r, cacheKey, extraHdrs, val, genBefore),
-(e) => __aeNodeErr(req, res, pathname, method, reqHrStart, reqId, e)
-);
-} else {
-__aeNodeFinish(req, res, pathname, method, reqHrStart, reqId, r, cacheKey, extraHdrs, out, genBefore);
-}
-} catch (e) {
-__aeNodeErr(req, res, pathname, method, reqHrStart, reqId, e);
-}
-return;
-}
-}
-}
-}
-__aeHandleHttp(req, res).catch(() => {
-if (!res.headersSent) sendJson(res, 500, {error: "Internal server error"});
-else res.end();
-});
-});
-server.on("upgrade", __aeNodeWsUpgrade);
-}
-if (__aeDevHook && typeof __aeDevHook.attachServer === "function") {
-__aeDevHook.attachServer(server, db);
-}
-const __aeJobTimers = [];
-if (process.env.AETHER_DISABLE_JOBS !== "1" && __aetherWorkers.length > 0) {
-let reportedQueueFailure = false;
-const qt = setInterval(() => {
-queue.drain().then(() => { reportedQueueFailure = false; }, () => {
-if (!reportedQueueFailure) console.error("Queue storage unavailable. Retrying on next poll.");
-reportedQueueFailure = true;
-});
-}, 250);
-qt.unref();
-__aeJobTimers.push(qt);
-}
-if (process.env.AETHER_DISABLE_JOBS !== "1" && __aetherJobs.length > 0) {
-for (const job of __aetherJobs) {
-let running = false;
-const runJob = async () => {
-if (running) return;
-running = true;
-try {
-const svc = __aetherServices[job.service];
-await __aeAuthStore.run({ user: null }, () => svc[job.fnName]());
-} catch (e) {
-console.error(`[aether] job '${job.name}' error:`, e);
-} finally {
-running = false;
-}
-};
-if (job.kind === "every") {
-const t = setInterval(runJob, Math.max(1, job.seconds) * 1000);
-t.unref();
-__aeJobTimers.push(t);
-} else if (job.kind === "cron") {
-let lastMinuteKey = "";
-const tick = () => {
-const d = new Date();
-const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}-${d.getMinutes()}`;
-if (key === lastMinuteKey) return;
-if (__ae_cronMatches(job.expr, d)) {
-lastMinuteKey = key;
-runJob();
-}
-};
-const t = setInterval(tick, 15000);
-t.unref();
-__aeJobTimers.push(t);
-}
-}
-}
-const __aeShutdown = async () => {
-for (const t of __aeJobTimers) { try { clearInterval(t); } catch (_) {} }
-try { await __aeCloudSync.flush(); } catch (_) {}
-try { if (typeof server.closeAllConnections === "function") server.closeAllConnections(); } catch (_) {}
-try { server.close(() => { try { if (db && typeof db.close === "function") db.close(); } catch (_) {} process.exit(0); }); } catch (_) { process.exit(0); }
-};
-process.on("SIGTERM", __aeShutdown);
-process.on("SIGINT", __aeShutdown);
-Promise.resolve(__aeCloudSync.hydrate()).finally(() => {
-server.listen(PORT, __aeHost, () => {
-const addr = server.address();
-const boundPort = addr && typeof addr === "object" ? addr.port : PORT;
-console.log(`[aether] Full-stack server running at http://localhost:${boundPort} (db=${db.driver}, sync=${__aeCloudSync.mode})`);
-});
-});
+.update(String(key)+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+.digest("base64");socket.write("HTTP/1.1 101 Switching Protocols\r\n"+
+"Upgrade: websocket\r\n"+
+"Connection: Upgrade\r\n"+
+`Sec-WebSocket-Accept: ${accept}\r\n\r\n`);const channel=url.searchParams.get("channel")||"default";const client={send(text){if(!socket.destroyed)socket.write(__aeWsEncodeText(text));},};__aeWsJoin(channel,client);let buf=Buffer.alloc(0);socket.on("data",(chunk)=>{buf=Buffer.concat([buf,chunk]);while(buf.length>=2){const opcode=buf[0]&0x0f;const masked=(buf[1]&0x80)!==0;let len=buf[1]&0x7f;let offset=2;if(len===126){if(buf.length<4)return;len=buf.readUInt16BE(2);offset=4;}else if(len===127){if(buf.length<10)return;len=Number(buf.readBigUInt64BE(2));offset=10;}
+const need=offset+(masked?4:0)+len;if(buf.length<need)return;let data=buf.subarray(offset+(masked?4:0),need);if(masked){const mask=buf.subarray(offset,offset+4);const unmasked=Buffer.alloc(len);for(let i=0;i<len;i++)unmasked[i]=data[i]^mask[i&3];data=unmasked;}
+buf=buf.subarray(need);if(opcode===0x8){socket.end();return;}else if(opcode===0x9){if(!socket.destroyed)socket.write(Buffer.concat([Buffer.from([0x8a,data.length]),data]));}else if(opcode===0x1){const msg=data.toString("utf8");let ch=channel;let payload=msg;try{const parsed=JSON.parse(msg);if(parsed&&typeof parsed.payload==="string"){payload=parsed.payload;if(parsed.channel)ch=String(parsed.channel);}}catch(_){}
+__aeWsBroadcast(ch,payload);}}});const cleanup=()=>__aeWsLeave(channel,client);socket.on("close",cleanup);socket.on("error",cleanup);}
+let server;const __useBunNative=typeof Bun!=="undefined"&&typeof Bun.serve==="function"&&!__aeDevHook;if(__useBunNative){const __aeBunRawJson=(webReq,pathname,method,reqHrStart,reqId,status,jsonStr,extraHdrs)=>{const useGzip=jsonStr.length>=1024&&__aeAcceptsGzip(webReq.headers.get("accept-encoding"));const body=useGzip?__aeNodeZlib.gzipSync(Buffer.from(jsonStr,"utf8"),{level:6}):jsonStr;const dur=Math.max(0,performance.now()-reqHrStart);__aeRecordMetric(method,pathname,status,dur);let hdrs;if(!useGzip&&!extraHdrs&&!__aeOrigins){hdrs={"Content-Type":"application/json; charset=utf-8","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"strict-origin-when-cross-origin","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, PATCH, DELETE, OPTIONS","X-Request-Id":reqId,"Server-Timing":`app;dur=${dur.toFixed(2)}`,};}else{hdrs={"Content-Type":"application/json; charset=utf-8","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"strict-origin-when-cross-origin","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, PATCH, DELETE, OPTIONS",};if(useGzip){hdrs["Content-Encoding"]="gzip";hdrs["Vary"]="Accept-Encoding";}
+if(extraHdrs)Object.assign(hdrs,extraHdrs);__aeApplyMetaHeaders(hdrs,__aeOrigins?webReq.headers.get("origin"):null,reqId,dur);}
+if(__aeLogJson){const fwd=(webReq.headers.get("x-forwarded-for")||"").split(",")[0].trim();console.log(JSON.stringify({ts:new Date().toISOString(),request_id:reqId,method,path:pathname,status,duration_ms:Number(dur.toFixed(2)),ip:fwd||"127.0.0.1",}));}
+return new Response(body,{status,headers:hdrs});};const __aeBunJson=(webReq,pathname,method,reqHrStart,reqId,status,payload,extraHdrs)=>
+__aeBunRawJson(webReq,pathname,method,reqHrStart,reqId,status,JSON.stringify(payload),extraHdrs);const __aeBunFinishRoute=(webReq,pathname,method,reqHrStart,reqId,r,cacheKey,extraHdrs,result,genBefore)=>{const{status:outStatus,json:outJson}=__ae_httpResponseJson(r,result);if(cacheKey&&outStatus===200){__aeMetrics.cacheMisses+=1;__ae_cacheSet(cacheKey,outStatus,outJson,r.cacheTtl,genBefore);if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="MISS";}
+return __aeBunRawJson(webReq,pathname,method,reqHrStart,reqId,outStatus,outJson,extraHdrs);};const __aeBunHandleErr=(webReq,pathname,method,reqHrStart,reqId,e)=>{if(e&&e.statusCode===413)return __aeBunJson(webReq,pathname,method,reqHrStart,reqId,413,{error:"Request payload exceeds 1 MiB limit"},null);if(e&&(e.statusCode===401||e.statusCode===403))return __aeBunJson(webReq,pathname,method,reqHrStart,reqId,e.statusCode,{error:e.message||"Unauthorized"},null);const failure=__ae_dataFailure(e);if(failure)return __aeBunJson(webReq,pathname,method,reqHrStart,reqId,failure.status,{error:failure.message},null);console.error("[aether] HTTP route error:",e);return __aeBunJson(webReq,pathname,method,reqHrStart,reqId,500,{error:"Internal server error"},null);};const __aeBunInvoke=(webReq,rawUrl,pathname,method,reqHrStart,reqId,r,params,reqUser,reqCtx,cacheKey,extraHdrs,rawBody,parsedJson)=>{let args;try{args=r.extract(params,r.usesQuery?new URL(rawUrl):null,rawBody,parsedJson);}catch(e){return __aeBunJson(webReq,pathname,method,reqHrStart,reqId,400,{error:String((e&&e.message)||e)},null);}
+const genBefore=__aeDbWriteGen;__aeMetrics.restCalls+=1;const svc=__aetherServices[r.service];try{const out=__aeNeedsReqStore
+?__aeAuthStore.run({user:reqUser,req:reqCtx},()=>svc[r.fnName](...args))
+:svc[r.fnName](...args);if(out&&typeof out.then==="function"){return out.then((val)=>__aeBunFinishRoute(webReq,pathname,method,reqHrStart,reqId,r,cacheKey,extraHdrs,val,genBefore),(e)=>__aeBunHandleErr(webReq,pathname,method,reqHrStart,reqId,e));}
+return __aeBunFinishRoute(webReq,pathname,method,reqHrStart,reqId,r,cacheKey,extraHdrs,out,genBefore);}catch(e){return __aeBunHandleErr(webReq,pathname,method,reqHrStart,reqId,e);}};const __bunSrv=Bun.serve({port:PORT,...(__aeHost?{hostname:__aeHost}:{}),fetch(webReq,bunServer){if(__aeOrigins&&!__aeOriginAllowed(webReq.headers.get("origin"))){return Response.json({error:"Origin not allowed"},{status:403,headers:{Vary:"Origin"}});}
+const rawUrl=webReq.url;const slashIdx=rawUrl.indexOf("/",8);const pathAndQuery=slashIdx===-1?"/":rawUrl.slice(slashIdx);const qIdx=pathAndQuery.indexOf("?");let pathname=qIdx===-1?pathAndQuery:pathAndQuery.slice(0,qIdx);const search=qIdx===-1?"":pathAndQuery.slice(qIdx);if(pathname.charCodeAt(1)===95){if(pathname.startsWith("/_orkalio/"))pathname="/_aether/"+pathname.slice(10);else if(pathname.startsWith("/_onza/"))pathname="/_aether/"+pathname.slice(7);}
+if(pathname.charCodeAt(1)===95&&pathname==="/_aether/ws"){const ch=(new URL(rawUrl)).searchParams.get("channel")||"default";if(bunServer.upgrade(webReq,{data:{channel:ch}}))return;return new Response("WebSocket upgrade failed",{status:400});}
+const method=webReq.method;if(!__aeUseHookPipeline&&pathname.charCodeAt(1)!==95&&__aetherHttpRoutes.length>0&&method!=="OPTIONS"&&!__aeCloudSync.ready){const matched=__ae_matchRoute(__ae_httpTable,pathname,method);if(matched.route){const r=matched.route;const __reqHrStart=performance.now();const __reqId=__aeNextReqId(webReq.headers.get("x-request-id"));let reqUser=null;if(__aeNeedsReqStore||r.auth){const authHdr=webReq.headers.get("authorization")||"";if(authHdr.length>7&&authHdr.slice(0,7).toLowerCase()==="bearer "){const tok=authHdr.slice(7).trim();if(tok)reqUser=__aeVerifyToken(tok);}}
+if(r.auth==="user"||r.auth==="admin"){if(!reqUser)return __aeBunJson(webReq,pathname,method,__reqHrStart,__reqId,401,{error:"Unauthorized: missing or invalid token"},null);if(r.auth==="admin"&&reqUser.role!=="admin")return __aeBunJson(webReq,pathname,method,__reqHrStart,__reqId,403,{error:"Forbidden: admin role required"},null);}
+let reqCtx=null;if(r.rateLimit>0||__aeNeedsReqStore){const headersObj={};webReq.headers.forEach((v,k)=>{headersObj[k.toLowerCase()]=v;});const fwd=(headersObj["x-forwarded-for"]||"").split(",")[0].trim();const ip=fwd||(bunServer.requestIP&&bunServer.requestIP(webReq)?.address)||"127.0.0.1";reqCtx={headers:headersObj,method,path:pathname,ip};}
+let extraHdrs=null;if(r.rateLimit>0){const rl=__ae_checkRateLimit(`${reqCtx.ip}:http:${r.method}:${r.path}`,r.rateLimit);if(rl.headers)extraHdrs=Object.assign({},rl.headers);if(!rl.ok){__aeMetrics.rateLimited+=1;return __aeBunJson(webReq,pathname,method,__reqHrStart,__reqId,429,{error:"Too Many Requests"},extraHdrs);}}
+const cacheKey=r.cacheTtl>0&&method==="GET"
+?`http:${pathname}${search}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}`
+:null;if(cacheKey){const hit=__ae_cacheGet(cacheKey);if(hit){__aeMetrics.cacheHits+=1;__aeMetrics.restCalls+=1;if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="HIT";return typeof hit.payload==="string"
+?__aeBunRawJson(webReq,pathname,method,__reqHrStart,__reqId,hit.status,hit.payload,extraHdrs)
+:__aeBunJson(webReq,pathname,method,__reqHrStart,__reqId,hit.status,hit.payload,extraHdrs);}}
+if(method==="POST"||method==="PUT"||method==="PATCH"){return webReq.arrayBuffer().then((ab)=>{if(ab.byteLength>MAX_BODY_BYTES){return __aeBunJson(webReq,pathname,method,__reqHrStart,__reqId,413,{error:"Request payload exceeds 1 MiB limit"},null);}
+const rawBody=ab.byteLength?Buffer.from(ab).toString("utf8"):"";let parsedJson=undefined;if(!r.rawBodyOnly&&rawBody.trim().length>0){try{parsedJson=JSON.parse(rawBody);}catch(_){return __aeBunJson(webReq,pathname,method,__reqHrStart,__reqId,400,{error:"Invalid JSON body"},null);}}
+return __aeBunInvoke(webReq,rawUrl,pathname,method,__reqHrStart,__reqId,r,matched.params,reqUser,reqCtx,cacheKey,extraHdrs,rawBody,parsedJson);},(e)=>__aeBunHandleErr(webReq,pathname,method,__reqHrStart,__reqId,e));}
+return __aeBunInvoke(webReq,rawUrl,pathname,method,__reqHrStart,__reqId,r,matched.params,reqUser,reqCtx,cacheKey,extraHdrs,"",undefined);}else if(matched.allowedMethods.length>0){const __reqHrStart=performance.now();const __reqId=__aeNextReqId(webReq.headers.get("x-request-id"));return __aeBunJson(webReq,pathname,method,__reqHrStart,__reqId,405,{error:`Method Not Allowed: ${method} ${pathname}`},{Allow:matched.allowedMethods.join(", ")});}}
+const headers={};webReq.headers.forEach((v,k)=>{headers[k.toLowerCase()]=v;});return(async()=>{const bodyBuf=(method!=="GET"&&method!=="HEAD")
+?Buffer.from(await webReq.arrayBuffer())
+:Buffer.alloc(0);const req=Object.assign(new __AeEventEmitter(),{method,url:pathname+search,headers,socket:{remoteAddress:(bunServer.requestIP&&bunServer.requestIP(webReq)?.address)||"127.0.0.1"},destroy(){},});return new Promise((resolve)=>{let status=200;const outHeaders=new Headers();let streamCtrl=null;let resolved=false;const chunks=[];const isStream=()=>(outHeaders.get("content-type")||"").includes("text/event-stream");const res=Object.assign(new __AeEventEmitter(),{statusCode:200,headersSent:false,setHeader(k,v){outHeaders.set(k,String(v));},writeHead(code,hdrs={}){status=code;this.statusCode=code;for(const[k,v]of Object.entries(hdrs)){if(v===undefined)continue;if(Array.isArray(v)){for(const item of v)outHeaders.append(k,String(item));}else{outHeaders.set(k,String(v));}}
+this.headersSent=true;if(isStream()&&!resolved){resolved=true;const rs=new ReadableStream({start(ctrl){streamCtrl=ctrl;},cancel(){req.emit("close");},});resolve(new Response(rs,{status,headers:outHeaders}));}},write(chunk){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(String(chunk));if(streamCtrl){try{streamCtrl.enqueue(b);}catch(_){}}
+else chunks.push(b);return true;},end(chunk){if(chunk!==undefined)this.write(chunk);this.emit("finish");if(streamCtrl){try{streamCtrl.close();}catch(_){}return;}
+if(!resolved){resolved=true;resolve(new Response(status===204||status===304?null:Buffer.concat(chunks),{status,headers:outHeaders}));}},});Promise.resolve(__aeHandleHttp(req,res)).catch((e)=>{if(!resolved){resolved=true;resolve(new Response(JSON.stringify({error:"Internal server error"}),{status:500,headers:{"Content-Type":"application/json"}}));}});queueMicrotask(()=>{if(bodyBuf.length)req.emit("data",bodyBuf);req.emit("end");});});})();},websocket:{open(ws){const ch=(ws.data&&ws.data.channel)||"default";const client={send(text){ws.send(String(text));}};ws.data={channel:ch,client};__aeWsJoin(ch,client);},message(ws,raw){const msg=typeof raw==="string"?raw:Buffer.from(raw).toString("utf8");let ch=(ws.data&&ws.data.channel)||"default";let payload=msg;try{const parsed=JSON.parse(msg);if(parsed&&typeof parsed.payload==="string"){payload=parsed.payload;if(parsed.channel)ch=String(parsed.channel);}}catch(_){}
+__aeWsBroadcast(ch,payload);},close(ws){if(ws.data&&ws.data.client)__aeWsLeave(ws.data.channel,ws.data.client);},},});server={address(){return{port:__bunSrv.port};},close(cb){try{__bunSrv.stop(true);}catch(_){}if(cb)cb();},closeAllConnections(){},listen(_p,_host,cb){if(cb)cb();},};}else{const __aeNodeSendDirect=(req,res,pathname,method,reqHrStart,reqId,status,jsonStr,extraHdrs)=>{const useGzip=jsonStr.length>=1024&&__aeAcceptsGzip(req.headers["accept-encoding"]);let body;let byteLen;if(useGzip){body=__aeNodeZlib.gzipSync(Buffer.from(jsonStr,"utf8"),{level:6});byteLen=body.length;}else{body=jsonStr;byteLen=Buffer.byteLength(jsonStr);}
+const dur=Math.max(0,performance.now()-reqHrStart);__aeRecordMetric(method,pathname,status,dur);let headers;if(!useGzip&&!extraHdrs&&!__aeOrigins){headers={"Content-Type":"application/json; charset=utf-8","Content-Length":String(byteLen),"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"strict-origin-when-cross-origin","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, PATCH, DELETE, OPTIONS","X-Request-Id":reqId,"Server-Timing":`app;dur=${dur.toFixed(2)}`,};}else{headers={"Content-Type":"application/json; charset=utf-8","Content-Length":String(byteLen),"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"strict-origin-when-cross-origin","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Allow-Methods":"GET, POST, PUT, PATCH, DELETE, OPTIONS",};if(useGzip){headers["Content-Encoding"]="gzip";headers["Vary"]="Accept-Encoding";}
+if(extraHdrs)Object.assign(headers,extraHdrs);__aeApplyMetaHeaders(headers,req.headers.origin,reqId,dur);}
+res.writeHead(status,headers);res.end(body);};const __aeNodeFinish=(req,res,pathname,method,reqHrStart,reqId,r,cacheKey,extraHdrs,result,genBefore)=>{const{status:outStatus,json:outJson}=__ae_httpResponseJson(r,result);if(cacheKey&&outStatus===200){__aeMetrics.cacheMisses+=1;__ae_cacheSet(cacheKey,outStatus,outJson,r.cacheTtl,genBefore);if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="MISS";}
+__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,outStatus,outJson,extraHdrs);};const __aeNodeErr=(req,res,pathname,method,reqHrStart,reqId,e)=>{if(e&&e.statusCode===413){__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,413,'{"error":"Request payload exceeds 1 MiB limit"}',null);return;}
+if(e&&(e.statusCode===401||e.statusCode===403)){__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,e.statusCode,JSON.stringify({error:e.message||"Unauthorized"}),null);return;}
+const failure=__ae_dataFailure(e);if(failure){__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,failure.status,JSON.stringify({error:failure.message}),null);return;}
+console.error("[aether] HTTP route error:",e);__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,500,'{"error":"Internal server error"}',null);};server=__aeNodeHttp.createServer((req,res)=>{const method=req.method||"GET";if(!__aeUseHookPipeline&&!__aeCloudSync.ready&&!__aeLogJson&&__aetherHttpRoutes.length>0&&(method==="GET"||method==="DELETE"||method==="HEAD")){const rawUrl=req.url||"/";if(rawUrl.charCodeAt(1)!==95){const qIdx=rawUrl.indexOf("?");const pathname=qIdx===-1?rawUrl:rawUrl.slice(0,qIdx);const search=qIdx===-1?"":rawUrl.slice(qIdx);if(!__aeOrigins||__aeOriginAllowed(req.headers.origin)){const matched=__ae_matchRoute(__ae_httpTable,pathname,method);if(matched.route){const r=matched.route;const reqHrStart=performance.now();const reqId=__aeNextReqId(req.headers["x-request-id"]);const reqUser=(__aeNeedsReqStore||r.auth)?extractBearerUser(req):null;if(r.auth==="user"||r.auth==="admin"){if(!reqUser){__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,401,'{"error":"Unauthorized: missing or invalid token"}',null);return;}
+if(r.auth==="admin"&&reqUser.role!=="admin"){__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,403,'{"error":"Forbidden: admin role required"}',null);return;}}
+const reqCtx=(r.rateLimit>0||__aeNeedsReqStore)?__ae_reqCtx(req,pathname):null;let extraHdrs=null;if(r.rateLimit>0){const rl=__ae_checkRateLimit(`${reqCtx.ip}:http:${r.method}:${r.path}`,r.rateLimit);if(rl.headers)extraHdrs=Object.assign({},rl.headers);if(!rl.ok){__aeMetrics.rateLimited+=1;__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,429,'{"error":"Too Many Requests"}',extraHdrs);return;}}
+const cacheKey=r.cacheTtl>0&&method==="GET"
+?`http:${pathname}${search}:${reqUser ? reqUser.id + ":" + reqUser.role : "anon"}`
+:null;if(cacheKey){const hit=__ae_cacheGet(cacheKey);if(hit){__aeMetrics.cacheHits+=1;__aeMetrics.restCalls+=1;if(!extraHdrs)extraHdrs={};extraHdrs["X-Aether-Cache"]="HIT";__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,hit.status,typeof hit.payload==="string"?hit.payload:JSON.stringify(hit.payload),extraHdrs);return;}}
+let args;try{args=r.extract(matched.params,r.usesQuery?new URL(pathname+search,"http://localhost"):null,"",undefined);}catch(e){__aeNodeSendDirect(req,res,pathname,method,reqHrStart,reqId,400,JSON.stringify({error:String((e&&e.message)||e)}),null);return;}
+const genBefore=__aeDbWriteGen;__aeMetrics.restCalls+=1;const svc=__aetherServices[r.service];try{const out=__aeNeedsReqStore
+?__aeAuthStore.run({user:reqUser,req:reqCtx},()=>svc[r.fnName](...args))
+:svc[r.fnName](...args);if(out&&typeof out.then==="function"){out.then((val)=>__aeNodeFinish(req,res,pathname,method,reqHrStart,reqId,r,cacheKey,extraHdrs,val,genBefore),(e)=>__aeNodeErr(req,res,pathname,method,reqHrStart,reqId,e));}else{__aeNodeFinish(req,res,pathname,method,reqHrStart,reqId,r,cacheKey,extraHdrs,out,genBefore);}}catch(e){__aeNodeErr(req,res,pathname,method,reqHrStart,reqId,e);}
+return;}}}}
+__aeHandleHttp(req,res).catch(()=>{if(!res.headersSent)sendJson(res,500,{error:"Internal server error"});else res.end();});});server.on("upgrade",__aeNodeWsUpgrade);}
+if(__aeDevHook&&typeof __aeDevHook.attachServer==="function"){__aeDevHook.attachServer(server,db);}
+const __aeJobTimers=[];const __aeShutdown=async()=>{for(const t of __aeJobTimers){try{clearInterval(t);}catch(_){}}
+try{await __aeCloudSync.flush();}catch(_){}
+try{if(typeof server.closeAllConnections==="function")server.closeAllConnections();}catch(_){}
+try{server.close(()=>{try{if(db&&typeof db.close==="function")db.close();}catch(_){}process.exit(0);});}catch(_){process.exit(0);}};process.on("SIGTERM",__aeShutdown);process.on("SIGINT",__aeShutdown);Promise.resolve(__aeCloudSync.hydrate()).finally(()=>{server.listen(PORT,__aeHost,()=>{const addr=server.address();const boundPort=addr&&typeof addr==="object"?addr.port:PORT;console.log(`[aether] Full-stack server running at http://localhost:${boundPort} (db=${db.driver}, sync=${__aeCloudSync.mode})`);});});
+//# sourceMappingURL=server.mjs.map
