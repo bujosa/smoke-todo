@@ -1,3 +1,4 @@
-/.aether-data
+/.smoke-data
+/generated/c
 /node_modules
 .DS_Store
