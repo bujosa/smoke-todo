@@ -1,17 +1,17 @@
 {
-  "name": "onza-todo",
+  "name": "smoke-todo",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Full-stack Todo App (Single-Binary Native C11 / Node / Bun + Web + Mobile) compiled from one Onza (.oz) file",
+  "description": "Full-stack Todo App (Single-Binary Native C11 / Node / Bun + Web + Mobile) compiled from one Smoke (.smoke) file",
   "scripts": {
     "start": "node generated/server/server.mjs",
     "dev": "PORT=3123 bun generated/server/server.mjs",
-    "build": "onza build todo.oz --target all --minify --out generated",
-    "build:native": "onza build todo.oz --target c --out generated",
+    "build": "smoke build todo.smoke --target all --minify --out generated",
+    "build:native": "smoke build todo.smoke --target c --out generated",
     "start:native": "PORT=3123 ./generated/c/main",
-    "check": "onza check todo.oz --json",
-    "test": "onza test todo.oz --json",
-    "outline": "onza outline todo.oz --json"
+    "check": "smoke check todo.smoke --json",
+    "test": "smoke test todo.smoke --json",
+    "outline": "smoke outline todo.smoke --json"
   }
 }

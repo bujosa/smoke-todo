@@ -1,0 +1,5 @@
+{
+  "name": "smoke-todo",
+  "entry": "todo.smoke",
+  "target": "all"
+}
